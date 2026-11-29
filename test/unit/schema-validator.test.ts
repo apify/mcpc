@@ -554,6 +554,185 @@ describe('schema-validator', () => {
         ).toBe(true);
       });
     });
+
+    describe('array type values in compatible mode', () => {
+      it('accepts an unchanged array type on an input property', () => {
+        const expected: ToolSchema = {
+          name: 'greet',
+          inputSchema: {
+            type: 'object',
+            properties: { name: { type: ['string', 'null'] } },
+          },
+        };
+        const actual: ToolSchema = {
+          name: 'greet',
+          inputSchema: {
+            type: 'object',
+            properties: { name: { type: ['string', 'null'] } },
+          },
+        };
+
+        const result = validateToolSchema(actual, expected, 'compatible');
+
+        expect(result.valid).toBe(true);
+        expect(result.errors).toHaveLength(0);
+      });
+
+      it('accepts an unchanged array type on a passed argument', () => {
+        const expected: ToolSchema = {
+          name: 'greet',
+          inputSchema: {
+            type: 'object',
+            properties: { name: { type: ['string', 'null'] } },
+          },
+        };
+        const actual: ToolSchema = {
+          name: 'greet',
+          inputSchema: {
+            type: 'object',
+            properties: { name: { type: ['string', 'null'] } },
+          },
+        };
+
+        const result = validateToolSchema(actual, expected, 'compatible', { name: 'Ann' });
+
+        expect(result.valid).toBe(true);
+        expect(result.errors).toHaveLength(0);
+      });
+
+      it('accepts an unchanged array type on an output property', () => {
+        const expected: ToolSchema = {
+          name: 'greet',
+          outputSchema: {
+            type: 'object',
+            properties: { greeting: { type: ['string', 'null'] } },
+          },
+        };
+        const actual: ToolSchema = {
+          name: 'greet',
+          outputSchema: {
+            type: 'object',
+            properties: { greeting: { type: ['string', 'null'] } },
+          },
+        };
+
+        const result = validateToolSchema(actual, expected, 'compatible');
+
+        expect(result.valid).toBe(true);
+        expect(result.errors).toHaveLength(0);
+      });
+
+      it('accepts array types in a different order', () => {
+        const expected: ToolSchema = {
+          name: 'greet',
+          inputSchema: {
+            type: 'object',
+            properties: { name: { type: ['string', 'null'] } },
+          },
+        };
+        const actual: ToolSchema = {
+          name: 'greet',
+          inputSchema: {
+            type: 'object',
+            properties: { name: { type: ['null', 'string'] } },
+          },
+        };
+
+        const result = validateToolSchema(actual, expected, 'compatible');
+
+        expect(result.valid).toBe(true);
+        expect(result.errors).toHaveLength(0);
+      });
+
+      it('accepts a string type and the equivalent single-item array', () => {
+        const expected: ToolSchema = {
+          name: 'greet',
+          inputSchema: {
+            type: 'object',
+            properties: { name: { type: 'string' } },
+          },
+        };
+        const actual: ToolSchema = {
+          name: 'greet',
+          inputSchema: {
+            type: 'object',
+            properties: { name: { type: ['string'] } },
+          },
+        };
+
+        const result = validateToolSchema(actual, expected, 'compatible');
+
+        expect(result.valid).toBe(true);
+        expect(result.errors).toHaveLength(0);
+      });
+
+      it('reports real array type changes in all three compatible-mode paths', () => {
+        const expectedInput: ToolSchema = {
+          name: 'greet',
+          inputSchema: {
+            type: 'object',
+            properties: { name: { type: ['string', 'null'] } },
+          },
+        };
+        const actualInput: ToolSchema = {
+          name: 'greet',
+          inputSchema: {
+            type: 'object',
+            properties: { name: { type: ['number', 'null'] } },
+          },
+        };
+        const expectedOutput: ToolSchema = {
+          name: 'greet',
+          outputSchema: {
+            type: 'object',
+            properties: { greeting: { type: ['string', 'null'] } },
+          },
+        };
+        const actualOutput: ToolSchema = {
+          name: 'greet',
+          outputSchema: {
+            type: 'object',
+            properties: { greeting: { type: ['number', 'null'] } },
+          },
+        };
+
+        expect(validateToolSchema(actualInput, expectedInput, 'compatible').errors).toContain(
+          'Property "name" type changed: expected ["string","null"], got ["number","null"]'
+        );
+        expect(
+          validateToolSchema(actualInput, expectedInput, 'compatible', { name: 'Ann' }).errors
+        ).toContain(
+          'Argument "name" type changed: expected ["string","null"], got ["number","null"]'
+        );
+        expect(validateToolSchema(actualOutput, expectedOutput, 'compatible').errors).toContain(
+          'Output field "greeting" type changed: expected ["string","null"], got ["number","null"]'
+        );
+      });
+
+      it('reports when a string type gains another allowed type', () => {
+        const expected: ToolSchema = {
+          name: 'greet',
+          inputSchema: {
+            type: 'object',
+            properties: { name: { type: 'string' } },
+          },
+        };
+        const actual: ToolSchema = {
+          name: 'greet',
+          inputSchema: {
+            type: 'object',
+            properties: { name: { type: ['string', 'null'] } },
+          },
+        };
+
+        const result = validateToolSchema(actual, expected, 'compatible');
+
+        expect(result.valid).toBe(false);
+        expect(result.errors).toContain(
+          'Property "name" type changed: expected "string", got ["string","null"]'
+        );
+      });
+    });
   });
 
   describe('validatePromptSchema', () => {
