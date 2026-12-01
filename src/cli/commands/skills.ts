@@ -302,7 +302,7 @@ export async function getSkill(
         }
         process.stdout.write(content.data);
       } else {
-        console.log(content.data.toString('utf-8'));
+        process.stdout.write(content.data);
       }
       return;
     }
