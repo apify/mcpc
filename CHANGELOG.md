@@ -9,7 +9,7 @@ Each version opens with a one-line summary, which also opens its GitHub release.
 
 ## [Unreleased]
 
-A bare `mcpc connect` connects only the config entries it checked, stdio servers always restart in the directory they were connected from, a session name stays bound to its server, x402 sessions get a spending budget, Linux hosts without a keyring keep credentials on disk again, OAuth profiles from 0.6 or earlier need a new login, a server can no longer make mcpc restart a healthy session with one oversized response, `close` and `restart` never kill an unrelated process, several `connect` and `--proxy` argument fixes, and `skills-get` reads YAML block scalars correctly.
+A bare `mcpc connect` connects only the config entries it checked, stdio servers always restart in the directory they were connected from, a session name stays bound to its server, x402 sessions get a spending budget, Linux hosts without a keyring keep credentials on disk again, OAuth profiles from 0.6 or earlier need a new login, a server can no longer make mcpc restart a healthy session with one oversized response, `close` and `restart` never kill an unrelated process, raw text exports preserve the original bytes, several `connect` and `--proxy` argument fixes, and `skills-get` reads YAML block scalars correctly.
 
 ### Security
 
@@ -29,6 +29,7 @@ A bare `mcpc connect` connects only the config entries it checked, stdio servers
 
 ### Fixed
 
+- `resources-read --raw` and `skills-get --raw` no longer append a newline to text content, so redirected files retain the original bytes and skill manifest digests.
 - A restart or `close` no longer kills an unrelated process that was given a dead bridge's PID (after a reboot, for example). The recorded PID is signalled only when the bridge itself still answers; otherwise the session simply gets a new bridge.
 - `close`, `restart` and crash recovery now give the old bridge up to 10 seconds to finish its own shutdown before force-killing it, instead of one second, so a stdio server that is slow to exit is no longer orphaned and the request that ends the server-side session is no longer cut short.
 - `tools-call --schema` now finds the tool on any page of a paginated tool list, instead of reporting "Tool not found" for tools past the first page.
