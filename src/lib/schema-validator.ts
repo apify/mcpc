@@ -100,6 +100,13 @@ function deepEqual(a: unknown, b: unknown): boolean {
   return false;
 }
 
+/** Two `type` values are the same when they name the same set of types. */
+function isSameType(a: unknown, b: unknown): boolean {
+  const aTypes = new Set(Array.isArray(a) ? a : [a]);
+  const bTypes = new Set(Array.isArray(b) ? b : [b]);
+  return aTypes.size === bTypes.size && [...aTypes].every((type) => bTypes.has(type));
+}
+
 /**
  * Validate tool schema against expected schema
  *
@@ -201,7 +208,7 @@ export function validateToolSchema(
             expectedProp &&
             actualProp &&
             expectedProp.type &&
-            actualProp.type !== expectedProp.type
+            !isSameType(actualProp.type, expectedProp.type)
           ) {
             result.errors.push(
               `Argument "${argName}" type changed: expected ${JSON.stringify(expectedProp.type)}, got ${JSON.stringify(actualProp.type)}`
@@ -219,7 +226,7 @@ export function validateToolSchema(
             const actualProp = getOwnProperty(actualProps, propName) as
               Record<string, unknown> | undefined;
             const expProp = expectedProp as Record<string, unknown>;
-            if (actualProp && expProp.type && actualProp.type !== expProp.type) {
+            if (actualProp && expProp.type && !isSameType(actualProp.type, expProp.type)) {
               result.errors.push(
                 `Property "${propName}" type changed: expected ${JSON.stringify(expProp.type)}, got ${JSON.stringify(actualProp.type)}`
               );
@@ -268,7 +275,7 @@ export function validateToolSchema(
           const actualProp = getOwnProperty(actualProps, propName) as
             Record<string, unknown> | undefined;
           const expProp = expectedProp as Record<string, unknown>;
-          if (actualProp && expProp.type && actualProp.type !== expProp.type) {
+          if (actualProp && expProp.type && !isSameType(actualProp.type, expProp.type)) {
             result.errors.push(
               `Output field "${propName}" type changed: expected ${JSON.stringify(expProp.type)}, got ${JSON.stringify(actualProp.type)}`
             );
