@@ -33,7 +33,7 @@ import {
   FrontmatterParseError,
 } from '../../lib/frontmatter.js';
 import { withMcpClient } from '../helpers.js';
-import { formatOutput, formatSkills, formatSkillDetail } from '../output.js';
+import { formatOutput, formatSkills, formatSkillDetail, writeRawContent } from '../output.js';
 
 /** File every skill directory must contain, and the tail of every skill URI. */
 const SKILL_FILE = 'SKILL.md';
@@ -300,10 +300,8 @@ export async function getSkill(
               `Redirect stdout: mcpc ${target} skills-get ${name}${file ? ` ${file}` : ''} --raw > file`
           );
         }
-        process.stdout.write(content.data);
-      } else {
-        console.log(content.data.toString('utf-8'));
       }
+      writeRawContent(content.data, content.binary);
       return;
     }
 

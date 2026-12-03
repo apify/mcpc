@@ -138,6 +138,18 @@ assert_success
 assert_eq "$STDOUT" "Hello, World!" "raw output should be the exact content"
 test_pass
 
+test_case "resources-read --raw preserves text bytes when redirected"
+OUT_RAW_TEXT="$TEST_TMP/hello-raw.txt"
+EXPECTED_TEXT="$TEST_TMP/hello-expected.txt"
+printf '%s' 'Hello, World!' > "$EXPECTED_TEXT"
+# Command substitution strips trailing newlines, so compare actual output files.
+$MCPC "$SESSION" resources-read "test://static/hello" --raw > "$OUT_RAW_TEXT"
+if ! cmp -s "$EXPECTED_TEXT" "$OUT_RAW_TEXT"; then
+  test_fail "raw text output should preserve the exact resource bytes"
+  exit 1
+fi
+test_pass
+
 test_case "resources-read --raw pipes binary bytes when stdout is not a TTY"
 # Bypass run_mcpc: binary output contains NUL bytes that bash variables drop
 OUT_RAW="$TEST_TMP/binary-raw.bin"
