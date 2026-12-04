@@ -74,6 +74,8 @@
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.4.0",
     "@modelcontextprotocol/server-filesystem": "2026.8.31",
+    "@noble/curves": "1.9.1",
+    "@noble/hashes": "1.8.0",
     "@types/node": "^26.6.6",
     "@types/proper-lockfile": "^4.1.4",
     "@types/qrcode-terminal": "^0.12.2",

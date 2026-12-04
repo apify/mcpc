@@ -193,6 +193,12 @@ export interface SessionData {
    * budget survives bridge restarts; reset only by a new `connect`.
    */
   x402AuthorizedAtomic?: string | undefined;
+  /**
+   * Sum of the Nano (`nano:mainnet`) payments the session has authorized so far, in raw
+   * (decimal string), counted apart from the USDC total against `MCPC_X402_NANO_BUDGET_RAW`.
+   * Kept like `x402AuthorizedAtomic`: survives bridge restarts, reset by a new `connect`.
+   */
+  x402NanoAuthorizedRaw?: string | undefined;
   insecure?: boolean | undefined; // Skip TLS certificate verification
   /**
    * Directory a stdio server runs in: the working directory of the `mcpc connect` that

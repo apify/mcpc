@@ -282,6 +282,9 @@ your user's say-so.
 `mcpc` also has experimental `--x402` auto-payment for paid MCP tools — see `mcpc help x402`.
 A session pays at most its budget in total (`connect --x402-budget <usd>`, default $10). When a
 call is refused as over budget, tell the user rather than reconnecting with a higher one yourself.
+Besides USDC on Base, it can pay `exact` on `nano:mainnet` when `MCPC_X402_NANO_KEY`,
+`MCPC_X402_NANO_RPC` and the per-payment cap `MCPC_X402_NANO_MAX_RAW` (raw) are set; a session's
+Nano total is capped separately, in raw, by `MCPC_X402_NANO_BUDGET_RAW` (default: one payment's cap).
 A paid tool result carries the server's settlement receipt at `_meta["x402/payment-response"]`;
 one receipt is held at a time, so run paid calls sequentially if you need every one of them.
 

@@ -78,13 +78,41 @@ export interface X402BudgetOptions {
    * that could not be recorded is never sent.
    */
   persist: (authorizedAtomic: bigint) => Promise<void>;
+  /**
+   * The asset this budget counts, when it is not USDC: how to show an amount and how the
+   * user raises the limit. A Nano budget counts raw, apart from the USDC one.
+   */
+  unit?: X402BudgetUnit;
+  /**
+   * The session's separate budget for Nano payments, in raw, created on first use. Without
+   * it a session refuses to sign on `nano:mainnet` instead of signing an uncounted payment.
+   */
+  nano?: () => Promise<X402Budget>;
 }
+
+export interface X402BudgetUnit {
+  format: (atomic: bigint) => string;
+  raiseHint: string;
+}
+
+/** Nano amounts are shown in raw, the unit payment requests and the env settings use. */
+export function formatRaw(atomic: bigint): string {
+  return `${atomic} raw`;
+}
+
+/** The unit of the Nano session budget (`MCPC_X402_NANO_BUDGET_RAW`, see nano.ts). */
+export const NANO_BUDGET_UNIT: X402BudgetUnit = {
+  format: formatRaw,
+  raiseHint: 'set MCPC_X402_NANO_BUDGET_RAW (raw) higher before you connect again',
+};
 
 export class X402Budget {
   private readonly sessionName: string;
   private readonly limitAtomic: bigint;
   private authorizedAtomic: bigint;
   private readonly persist: (authorizedAtomic: bigint) => Promise<void>;
+  private readonly unit: X402BudgetUnit | undefined;
+  private readonly nanoFactory: (() => Promise<X402Budget>) | undefined;
   /** Tail of the queue that runs authorizations one at a time. */
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -93,6 +121,27 @@ export class X402Budget {
     this.limitAtomic = options.limitAtomic;
     this.authorizedAtomic = options.authorizedAtomic;
     this.persist = options.persist;
+    this.unit = options.unit;
+    this.nanoFactory = options.nano;
+  }
+
+  /**
+   * The budget Nano payments of this session are charged against.
+   *
+   * @throws X402BudgetError when the session has none
+   */
+  async nanoBudget(): Promise<X402Budget> {
+    if (!this.nanoFactory) {
+      throw new X402BudgetError(
+        `x402 payment on nano:mainnet not made: session ${this.sessionName} has no Nano budget.`
+      );
+    }
+    return this.nanoFactory();
+  }
+
+  /** Show an amount in this budget's unit (USDC dollars unless another unit was given). */
+  format(atomic: bigint): string {
+    return this.unit ? this.unit.format(atomic) : formatUsdc(atomic);
   }
 
   get remainingAtomic(): bigint {
@@ -112,10 +161,12 @@ export class X402Budget {
     const run = this.queue.then(async () => {
       if (amountAtomic > this.remainingAtomic) {
         throw new X402BudgetError(
-          `x402 payment of ${formatUsdc(amountAtomic)} to ${payee} not made: session ${this.sessionName} ` +
-            `has ${formatUsdc(this.remainingAtomic)} left of its ${formatUsdc(this.limitAtomic)} budget. ` +
-            `To raise it, run: mcpc ${this.sessionName} close, then connect again with ` +
-            `--x402 --x402-budget <usd>`
+          `x402 payment of ${this.format(amountAtomic)} to ${payee} not made: session ${this.sessionName} ` +
+            `has ${this.format(this.remainingAtomic)} left of its ${this.format(this.limitAtomic)} budget. ` +
+            (this.unit
+              ? `To raise it, run: mcpc ${this.sessionName} close, then ${this.unit.raiseHint}`
+              : `To raise it, run: mcpc ${this.sessionName} close, then connect again with ` +
+                `--x402 --x402-budget <usd>`)
         );
       }
       const signed = await sign();

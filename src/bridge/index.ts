@@ -159,6 +159,8 @@ class BridgeProcess {
 
   // The session's x402 spending budget; every payment the bridge signs is charged against it
   private x402Budget: X402Budget | null = null;
+  // Its separate Nano budget in raw, created when the first Nano payment is asked for
+  private x402NanoBudget: Promise<X402Budget> | null = null;
 
   // Resource→file sync for resources-subscribe (created once the MCP client connects)
   private resourceSync: ResourceSyncManager | null = null;
@@ -1450,8 +1452,41 @@ class BridgeProcess {
       persist: async (total) => {
         await updateSession(sessionName, { x402AuthorizedAtomic: total.toString() });
       },
+      // Not kept when it fails (no Nano budget set): a later payment may try again
+      nano: () =>
+        (this.x402NanoBudget ??= this.createX402NanoBudget().catch((error: unknown) => {
+          this.x402NanoBudget = null;
+          throw error;
+        })),
     });
     return this.x402Budget;
+  }
+
+  /**
+   * The session's Nano budget: the limit from `MCPC_X402_NANO_BUDGET_RAW` (see nano.ts) and
+   * what earlier bridges of this session already authorized on Nano, in raw, from
+   * `sessions.json`, so a restart does not hand the server a fresh Nano allowance either.
+   */
+  private async createX402NanoBudget(): Promise<X402Budget> {
+    const { X402Budget, NANO_BUDGET_UNIT } = await import('../lib/x402/budget.js');
+    const { readNanoSessionBudgetRaw } = await import('../lib/x402/nano.js');
+    const sessionName = this.options.sessionName;
+    const limitRaw = readNanoSessionBudgetRaw();
+    const session = await getSession(sessionName);
+    const storedAuthorized = session?.x402NanoAuthorizedRaw;
+    const authorizedRaw =
+      typeof storedAuthorized === 'string' && /^\d{1,39}$/.test(storedAuthorized)
+        ? BigInt(storedAuthorized)
+        : 0n;
+    return new X402Budget({
+      sessionName,
+      limitAtomic: limitRaw,
+      authorizedAtomic: authorizedRaw,
+      persist: async (total) => {
+        await updateSession(sessionName, { x402NanoAuthorizedRaw: total.toString() });
+      },
+      unit: NANO_BUDGET_UNIT,
+    });
   }
 
   /**

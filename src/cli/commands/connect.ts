@@ -503,6 +503,7 @@ export async function connectSession(
     // A connect with --x402 starts a fresh budget; one without it clears any earlier one
     x402BudgetUsd: options.x402 ? (options.x402BudgetUsd ?? DEFAULT_X402_BUDGET_USD) : undefined,
     x402AuthorizedAtomic: undefined,
+    x402NanoAuthorizedRaw: undefined,
     insecure: options.insecure ? true : undefined,
     // Clear any previous error status (unauthorized, expired) when reconnecting
     ...(isReconnect && { status: 'active' }),

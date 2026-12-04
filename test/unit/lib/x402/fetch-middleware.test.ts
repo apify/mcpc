@@ -17,7 +17,12 @@ import {
   withSettlementReceiptOnDetachedCall,
 } from '../../../../src/lib/x402/fetch-middleware.js';
 import type { PaymentRequiredAccept, SignerWallet } from '../../../../src/lib/x402/signer.js';
-import { X402Budget, X402BudgetError, usdToAtomic } from '../../../../src/lib/x402/budget.js';
+import {
+  NANO_BUDGET_UNIT,
+  X402Budget,
+  X402BudgetError,
+  usdToAtomic,
+} from '../../../../src/lib/x402/budget.js';
 
 // ---------------------------------------------------------------------------
 // Mocks — vi.mock is hoisted above local const declarations
@@ -788,5 +793,149 @@ describe('payment limits', () => {
 
     expect((error as Error).message).not.toContain('clean all');
     expect((error as Error).message).toContain('to the server');
+  });
+
+  describe('nano:mainnet', () => {
+    // 1 XNO = 10^30 raw; the payment below is 0.001 XNO
+    const RAW_PER_XNO = 10n ** 30n;
+    const NANO_PAYMENT_RAW = RAW_PER_XNO / 1000n;
+    const NANO_PAYEE = 'nano_1x7biz69cem95oo7gxkrw6kzhfywq4x5dupw4z1bdzkb74dk9kpxwzjbdhhs';
+    const NANO_ACCEPT: PaymentRequiredAccept = {
+      scheme: 'exact',
+      network: 'nano:mainnet',
+      amount: NANO_PAYMENT_RAW.toString(),
+      asset: 'XNO',
+      payTo: NANO_PAYEE,
+      maxTimeoutSeconds: 60,
+    };
+
+    function makeNanoBudget(limitRaw: bigint): { budget: X402Budget; persisted: bigint[] } {
+      const persisted: bigint[] = [];
+      const budget = new X402Budget({
+        sessionName: '@paid',
+        limitAtomic: limitRaw,
+        authorizedAtomic: 0n,
+        persist: (total) => {
+          persisted.push(total);
+          return Promise.resolve();
+        },
+        unit: NANO_BUDGET_UNIT,
+      });
+      return { budget, persisted };
+    }
+
+    function makeSessionBudgets(
+      limitUsd: number,
+      nanoLimitRaw: bigint | undefined
+    ): { budget: X402Budget; persisted: bigint[]; nano: ReturnType<typeof makeNanoBudget> } {
+      const nano = makeNanoBudget(nanoLimitRaw ?? 0n);
+      const persisted: bigint[] = [];
+      const budget = new X402Budget({
+        sessionName: '@paid',
+        limitAtomic: usdToAtomic(limitUsd),
+        authorizedAtomic: 0n,
+        persist: (total) => {
+          persisted.push(total);
+          return Promise.resolve();
+        },
+        ...(nanoLimitRaw !== undefined && { nano: () => Promise.resolve(nano.budget) }),
+      });
+      return { budget, persisted, nano };
+    }
+
+    function nanoFetch(budget: X402Budget, accept: PaymentRequiredAccept = NANO_ACCEPT) {
+      const baseFetch = vi
+        .fn()
+        .mockResolvedValueOnce(challenge(accept))
+        .mockResolvedValue(new Response('', { status: 200 }));
+      const fetchFn = createX402FetchMiddleware(baseFetch as never, {
+        wallet: WALLET,
+        getToolByName: () => undefined,
+        paymentCache: { signature: null },
+        budget,
+      });
+      return (): Promise<Response> =>
+        fetchFn('https://example.test/mcp', { method: 'POST', body: toolsCallBody('paid-tool') });
+    }
+
+    beforeEach(() => {
+      vi.stubEnv('MCPC_X402_NANO_KEY', '11'.repeat(32));
+      mockSignPayment.mockResolvedValue({
+        paymentSignatureBase64: 'mock-nano-signature-base64',
+        from: 'nano_3payer',
+        to: NANO_PAYEE,
+        amountUsd: 0,
+        amountAtomicUnits: NANO_PAYMENT_RAW,
+        networkLabel: 'Nano Mainnet',
+        expiresAt: new Date(),
+      });
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('charges a Nano payment in raw against the Nano budget, not the USDC one', async () => {
+      const { budget, persisted, nano } = makeSessionBudgets(5, 3n * NANO_PAYMENT_RAW);
+
+      const response = await nanoFetch(budget)();
+
+      expect(response.status).toBe(200);
+      expect(mockSignPayment).toHaveBeenCalledTimes(1);
+      expect(nano.persisted).toEqual([NANO_PAYMENT_RAW]);
+      expect(nano.budget.remainingAtomic).toBe(2n * NANO_PAYMENT_RAW);
+      expect(persisted).toEqual([]);
+      expect(budget.remainingAtomic).toBe(5_000_000n);
+    });
+
+    it('refuses a Nano payment in a session that has no Nano budget, unsigned', async () => {
+      const { budget } = makeSessionBudgets(5, undefined);
+
+      await expect(nanoFetch(budget)()).rejects.toThrow(X402BudgetError);
+
+      expect(mockSignPayment).not.toHaveBeenCalled();
+      expect(budget.remainingAtomic).toBe(5_000_000n);
+    });
+
+    it('refuses a Nano payment over what the Nano budget has left, and says so in raw', async () => {
+      const { budget, nano } = makeSessionBudgets(5, NANO_PAYMENT_RAW - 1n);
+
+      const error = await nanoFetch(budget)().catch((e: unknown) => e as Error);
+
+      expect(error).toBeInstanceOf(X402BudgetError);
+      expect((error as Error).message).toContain(`${NANO_PAYMENT_RAW} raw to ${NANO_PAYEE}`);
+      expect((error as Error).message).toContain('MCPC_X402_NANO_BUDGET_RAW');
+      expect(mockSignPayment).not.toHaveBeenCalled();
+      expect(nano.persisted).toEqual([]);
+    });
+
+    it('stops paying on Nano once repeated challenges have used the Nano budget up', async () => {
+      const { budget, nano } = makeSessionBudgets(5, NANO_PAYMENT_RAW);
+      const baseFetch = vi.fn().mockResolvedValue(challenge(NANO_ACCEPT));
+      const fetchFn = createX402FetchMiddleware(baseFetch as never, {
+        wallet: WALLET,
+        getToolByName: () => undefined,
+        paymentCache: { signature: null },
+        budget,
+      });
+      const call = (): Promise<Response> =>
+        fetchFn('https://example.test/mcp', { method: 'POST', body: toolsCallBody('paid-tool') });
+
+      await call();
+      await expect(call()).rejects.toThrow(X402BudgetError);
+
+      expect(mockSignPayment).toHaveBeenCalledTimes(1);
+      expect(nano.budget.remainingAtomic).toBe(0n);
+    });
+
+    it('does not pay on Nano in an asset other than XNO', async () => {
+      const { budget, nano } = makeSessionBudgets(5, 3n * NANO_PAYMENT_RAW);
+
+      const response = await nanoFetch(budget, { ...NANO_ACCEPT, asset: USDC_BASE })();
+
+      expect(response.status).toBe(402);
+      expect(mockSignPayment).not.toHaveBeenCalled();
+      expect(nano.persisted).toEqual([]);
+    });
   });
 });

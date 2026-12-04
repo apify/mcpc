@@ -44,7 +44,8 @@ import {
   type PaymentRequiredHeader,
   type SchemePreference,
 } from './signer.js';
-import { X402BudgetError, formatUsdc, type X402Budget } from './budget.js';
+import { X402BudgetError, type X402Budget } from './budget.js';
+import { NANO_NETWORK } from './nano.js';
 import { createLogger } from '../logger.js';
 import type { DetachedToolCall } from '../types.js';
 
@@ -153,19 +154,25 @@ export async function signSessionPayment(
   if (!budget) {
     return signPayment(input);
   }
+  // Nano is charged in raw against the session's separate Nano budget: XNO and USDC have
+  // no fixed rate, so a Nano amount can never be counted against the dollar budget.
+  const isNano = input.accept.network === NANO_NETWORK;
+  const charged = isNano ? await budget.nanoBudget() : budget;
   const amountAtomic = input.amountOverride ?? paymentAmountAtomic(input.accept);
   // The payee appears in the over-budget message before anything validated it, so show it
   // only when it is an address and nothing a server could use to plant text there.
   const payTo: unknown = input.accept.payTo;
-  const payee =
-    typeof payTo === 'string' && /^0x[0-9a-fA-F]{40}$/.test(payTo) ? payTo : 'the server';
-  const signed = await budget.authorize(amountAtomic, payee, () => signPayment(input));
+  const addressPattern = isNano
+    ? /^(?:nano|xrb)_[13][13456789a-km-uw-z]{59}$/
+    : /^0x[0-9a-fA-F]{40}$/;
+  const payee = typeof payTo === 'string' && addressPattern.test(payTo) ? payTo : 'the server';
+  const signed = await charged.authorize(amountAtomic, payee, () => signPayment(input));
   // Logged at info level: this is the record of what the session committed to pay. The
   // payee is a validated address by now (signing rejects anything else).
   logger.info(
-    `x402 payment authorized: ${formatUsdc(amountAtomic)} USDC to ${signed.to} on ${signed.networkLabel} ` +
-      `(${input.accept.scheme}, valid until ${signed.expiresAt.toISOString()}); ` +
-      `${formatUsdc(budget.remainingAtomic)} of the session budget left`
+    `x402 payment authorized: ${charged.format(amountAtomic)}${isNano ? ' (XNO)' : ' USDC'} to ${signed.to} ` +
+      `on ${signed.networkLabel} (${input.accept.scheme}, valid until ${signed.expiresAt.toISOString()}); ` +
+      `${charged.format(charged.remainingAtomic)} of the session ${isNano ? 'Nano ' : ''}budget left`
   );
   return signed;
 }

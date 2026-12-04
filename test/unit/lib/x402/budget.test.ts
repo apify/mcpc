@@ -4,8 +4,10 @@
 
 import { ClientError } from '../../../../src/lib/errors.js';
 import {
+  NANO_BUDGET_UNIT,
   X402Budget,
   X402BudgetError,
+  formatRaw,
   formatUsdc,
   parseX402BudgetUsd,
   usdToAtomic,
@@ -146,5 +148,69 @@ describe('X402Budget', () => {
     await expect(
       budget.authorize(1_000_000n, PAYEE, () => Promise.resolve('signed'))
     ).resolves.toBe('signed');
+  });
+});
+
+describe('X402Budget in raw (Nano)', () => {
+  const NANO_PAYEE = 'nano_1x7biz69cem95oo7gxkrw6kzhfywq4x5dupw4z1bdzkb74dk9kpxwzjbdhhs';
+  // 1 XNO = 10^30 raw
+  const ONE_XNO_RAW = 10n ** 30n;
+
+  function makeNanoBudget(limitRaw: bigint, authorizedRaw = 0n) {
+    const persisted: bigint[] = [];
+    const budget = new X402Budget({
+      sessionName: '@paid',
+      limitAtomic: limitRaw,
+      authorizedAtomic: authorizedRaw,
+      persist: (total) => {
+        persisted.push(total);
+        return Promise.resolve();
+      },
+      unit: NANO_BUDGET_UNIT,
+    });
+    return { budget, persisted };
+  }
+
+  it('formats raw amounts as raw', () => {
+    expect(formatRaw(ONE_XNO_RAW)).toBe('1000000000000000000000000000000 raw');
+  });
+
+  it('charges raw amounts beyond what a Number can hold exactly', async () => {
+    const { budget, persisted } = makeNanoBudget(ONE_XNO_RAW);
+    const amount = ONE_XNO_RAW / 3n;
+
+    await budget.authorize(amount, NANO_PAYEE, () => Promise.resolve('signed'));
+
+    expect(persisted).toEqual([amount]);
+    expect(budget.remainingAtomic).toBe(ONE_XNO_RAW - amount);
+  });
+
+  it('restores what an earlier bridge authorized, and refuses in raw with the Nano setting named', async () => {
+    const { budget } = makeNanoBudget(ONE_XNO_RAW, ONE_XNO_RAW - 1n);
+    const sign = vi.fn(() => Promise.resolve('signed'));
+
+    const error = await budget.authorize(2n, NANO_PAYEE, sign).catch((e: unknown) => e as Error);
+
+    expect(error).toBeInstanceOf(X402BudgetError);
+    expect(error.message).toContain('payment of 2 raw');
+    expect(error.message).toContain('has 1 raw left');
+    expect(error.message).toContain('MCPC_X402_NANO_BUDGET_RAW');
+    expect(error.message).not.toContain('$');
+    expect(sign).not.toHaveBeenCalled();
+  });
+
+  it('has no Nano budget unless the session was given one', async () => {
+    const { budget } = makeBudget(5);
+    await expect(budget.nanoBudget()).rejects.toThrow(X402BudgetError);
+
+    const nano = makeNanoBudget(ONE_XNO_RAW).budget;
+    const session = new X402Budget({
+      sessionName: '@paid',
+      limitAtomic: usdToAtomic(5),
+      authorizedAtomic: 0n,
+      persist: () => Promise.resolve(),
+      nano: () => Promise.resolve(nano),
+    });
+    await expect(session.nanoBudget()).resolves.toBe(nano);
   });
 });
