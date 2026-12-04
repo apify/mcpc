@@ -11,6 +11,7 @@
 import { ClientError } from '../../../../src/lib/errors.js';
 import {
   createNanoSend,
+  readNanoSessionBudgetRaw,
   hashStateBlock,
   nanoAddressFromPublicKey,
   nanoPublicKeyFromPrivateKey,
@@ -182,5 +183,40 @@ describe('createNanoSend', () => {
       vi.fn(async () => new Response(JSON.stringify({ error: 'Account not found' })))
     );
     await expect(send(1n)).rejects.toThrow('Nano RPC account_info failed: Account not found');
+  });
+});
+
+describe('readNanoSessionBudgetRaw', () => {
+  const ONE_XNO_RAW = 10n ** 30n;
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('reads MCPC_X402_NANO_BUDGET_RAW when set', () => {
+    vi.stubEnv('MCPC_X402_NANO_MAX_RAW', (ONE_XNO_RAW / 100n).toString());
+    vi.stubEnv('MCPC_X402_NANO_BUDGET_RAW', ONE_XNO_RAW.toString());
+    expect(readNanoSessionBudgetRaw()).toBe(ONE_XNO_RAW);
+  });
+
+  it("defaults to one payment's cap, MCPC_X402_NANO_MAX_RAW", () => {
+    vi.stubEnv('MCPC_X402_NANO_MAX_RAW', (ONE_XNO_RAW / 100n).toString());
+    delete process.env.MCPC_X402_NANO_BUDGET_RAW;
+    expect(readNanoSessionBudgetRaw()).toBe(ONE_XNO_RAW / 100n);
+  });
+
+  it.each(['', '0', '-5', '1.5', '1e30', 'abc', (1n << 128n).toString()])(
+    'refuses the budget %j',
+    (value) => {
+      vi.stubEnv('MCPC_X402_NANO_MAX_RAW', '1');
+      vi.stubEnv('MCPC_X402_NANO_BUDGET_RAW', value);
+      expect(() => readNanoSessionBudgetRaw()).toThrow(ClientError);
+    }
+  );
+
+  it('refuses when neither setting is present', () => {
+    delete process.env.MCPC_X402_NANO_MAX_RAW;
+    delete process.env.MCPC_X402_NANO_BUDGET_RAW;
+    expect(() => readNanoSessionBudgetRaw()).toThrow('MCPC_X402_NANO_MAX_RAW');
   });
 });

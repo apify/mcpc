@@ -173,6 +173,18 @@ assert_contains "$STDOUT" "name: git-workflow"
 assert_contains "$STDOUT" "# Git workflow"
 test_pass
 
+test_case "skills-get --raw preserves the verified skill bytes"
+EXPECTED_SKILL="$TEST_TMP/skill-expected.md"
+RAW_SKILL="$TEST_TMP/skill-raw.md"
+run_mcpc "$SESSION" resources-read "skill://git-workflow/SKILL.md" -o "$EXPECTED_SKILL"
+assert_success
+$MCPC "$SESSION" skills-get git-workflow --raw > "$RAW_SKILL"
+if ! cmp -s "$EXPECTED_SKILL" "$RAW_SKILL"; then
+  test_fail "raw skill output should match the bytes verified against the manifest"
+  exit 1
+fi
+test_pass
+
 test_case "skills-get --json returns the entry alongside the content"
 run_mcpc --json "$SESSION" skills-get git-workflow
 assert_success

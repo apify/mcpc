@@ -10,15 +10,22 @@
  * - `MCPC_X402_NANO_KEY`     - the account's 32-byte private key, 64 hex chars (not the seed)
  * - `MCPC_X402_NANO_RPC`     - URL of a Nano node RPC (`account_info`, `block_info`, `work_generate`)
  * - `MCPC_X402_NANO_MAX_RAW` - largest amount, in raw, mcpc may sign in one payment
+ * - `MCPC_X402_NANO_BUDGET_RAW` - optional: total, in raw, one `--x402` session may sign on
+ *   Nano over its lifetime (default: `MCPC_X402_NANO_MAX_RAW`, i.e. one payment's worth)
  *
  * Nothing is signed without the spend cap: a server sets the amount, so the cap is what
- * bounds a single payment.
+ * bounds a single payment. In a session, Nano payments are also charged against their own
+ * budget in raw (see budget.ts), kept apart from the USDC one: the two assets have no
+ * fixed rate, so neither can be counted against the other.
  */
 
 import { blake2b, ed25519, twistedEdwards } from './viem.js';
 import { ClientError } from '../errors.js';
 
 export const NANO_NETWORK = 'nano:mainnet';
+
+/** The one asset on `nano:mainnet`. A payment request naming anything else is refused. */
+export const NANO_ASSET = 'XNO';
 
 const NANO_RPC_TIMEOUT_MILLIS = 60_000;
 
@@ -338,4 +345,22 @@ export function readNanoConfig(): NanoConfig {
     rpcUrl,
     maxAmountRaw: BigInt(maxRaw),
   };
+}
+
+/**
+ * Total, in raw, that one `--x402` session may sign on Nano: `MCPC_X402_NANO_BUDGET_RAW`,
+ * or the per-payment cap `MCPC_X402_NANO_MAX_RAW` when it is not set. Reads no key, so the
+ * budget can be set up before anything is signed.
+ */
+export function readNanoSessionBudgetRaw(): bigint {
+  const budget = process.env.MCPC_X402_NANO_BUDGET_RAW;
+  const fallback = process.env.MCPC_X402_NANO_MAX_RAW;
+  const value = budget ?? fallback;
+  const name = budget !== undefined ? 'MCPC_X402_NANO_BUDGET_RAW' : 'MCPC_X402_NANO_MAX_RAW';
+  if (!value || !/^\d{1,39}$/.test(value) || BigInt(value) <= 0n || BigInt(value) > MAX_RAW) {
+    throw new ClientError(
+      `Refusing to sign a Nano payment in a session without a valid Nano budget: ${name} must be a positive amount in raw.`
+    );
+  }
+  return BigInt(value);
 }
