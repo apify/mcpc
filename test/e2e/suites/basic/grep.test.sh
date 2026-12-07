@@ -265,6 +265,12 @@ assert_success
 assert_json "$STDOUT" '.sessions[0].tools | length > 0'
 test_pass
 
+test_case "session grep -m rejects a value that is not a number"
+run_mcpc "$SESSION" grep "e" -m abc
+assert_failure
+assert_contains "$STDERR" "Invalid --max-results"
+test_pass
+
 # =============================================================================
 # Cleanup
 # =============================================================================
