@@ -29,6 +29,7 @@ A bare `mcpc connect` connects only the config entries it checked, stdio servers
 
 ### Fixed
 
+- `mcpc @session --timeout <seconds>` and `tools-call <tool> --help --timeout <seconds>` now reject a value that is not a positive number (for example `--timeout abc`), as every other command does. Before, the value was not checked and such a request timed out at once.
 - `resources-read --raw` and `skills-get --raw` no longer append a newline to text content when piped or redirected, so saved files keep the original bytes and match skill manifest digests.
 - A restart or `close` no longer kills an unrelated process that was given a dead bridge's PID (after a reboot, for example). The recorded PID is signalled only when the bridge itself still answers; otherwise the session simply gets a new bridge.
 - `close`, `restart` and crash recovery now give the old bridge up to 10 seconds to finish its own shutdown before force-killing it, instead of one second, so a stdio server that is slow to exit is no longer orphaned and the request that ends the server-side session is no longer cut short.
