@@ -67,4 +67,20 @@ assert_failure
 assert_json_valid "$STDERR" "timeout error should be valid JSON in --json mode"
 test_pass
 
+# =============================================================================
+# Test: session shortcuts reject a --timeout that is not a positive number
+# =============================================================================
+
+test_case "session info rejects a --timeout that is not a number"
+run_mcpc "$SESSION2" --timeout abc
+assert_failure
+assert_contains "$STDERR" "Invalid --timeout"
+test_pass
+
+test_case "tools-call <tool> --help rejects a --timeout that is not a number"
+run_mcpc "$SESSION2" tools-call echo --help --timeout abc
+assert_failure
+assert_contains "$STDERR" "Invalid --timeout"
+test_pass
+
 test_done
