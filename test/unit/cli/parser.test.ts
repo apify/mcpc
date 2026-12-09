@@ -567,6 +567,8 @@ describe('suggestCommand', () => {
     'skills-get',
     'prompts-list',
     'prompts-get',
+    'tasks-list',
+    'tasks-get',
     'connect',
     'login',
     'help',
@@ -579,15 +581,17 @@ describe('suggestCommand', () => {
     expect(suggestCommand('list-skills', commands)).toBe('skills-list');
   });
 
-  it('suggests list command for bare prefix (tools, resources, prompts, skills)', () => {
+  it('suggests list command for bare prefix (tools, resources, prompts, skills, tasks)', () => {
     expect(suggestCommand('tools', commands)).toBe('tools-list');
     expect(suggestCommand('resources', commands)).toBe('resources-list');
     expect(suggestCommand('prompts', commands)).toBe('prompts-list');
     expect(suggestCommand('skills', commands)).toBe('skills-list');
+    expect(suggestCommand('tasks', commands)).toBe('tasks-list');
     // Case-insensitive
     expect(suggestCommand('TOOLS', commands)).toBe('tools-list');
     expect(suggestCommand('Resources', commands)).toBe('resources-list');
     expect(suggestCommand('Skills', commands)).toBe('skills-list');
+    expect(suggestCommand('Tasks', commands)).toBe('tasks-list');
   });
 
   it('suggests the closest match for typos', () => {
