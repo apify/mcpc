@@ -65,6 +65,7 @@ import {
   formatPath,
   quoteShellArg,
   formatConnectStatusBadge,
+  rainbow,
 } from '../../../src/cli/output.js';
 import type {
   Tool,
@@ -76,6 +77,23 @@ import type {
   Skill,
 } from '../../../src/lib/types.js';
 import type { DecodedResourceContent } from '../../../src/lib/resource-content.js';
+
+describe('rainbow', () => {
+  it('returns empty string unchanged', () => {
+    expect(rainbow('')).toBe('');
+  });
+
+  it('handles a single character without NaN (len-1 === 0 division)', () => {
+    const result = rainbow('X');
+    expect(result).toBe('X');
+    expect(result).not.toContain('NaN');
+  });
+
+  it('handles a normal multi-character string', () => {
+    const result = rainbow('Hi');
+    expect(result).toBe('Hi');
+  });
+});
 
 describe('extractAllTextContent', () => {
   it('should return text for single text content item', () => {
