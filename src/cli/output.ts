@@ -98,6 +98,7 @@ export const theme = {
 export function rainbow(text: string): string {
   const len = text.length;
   if (len === 0) return text;
+  if (len === 1) return chalk.hex(themeHex(RAINBOW_HUE_START))(text);
 
   return text
     .split('')
@@ -1731,6 +1732,19 @@ export function formatObject(obj: Record<string, unknown>): string {
 /**
  * Format a success message
  */
+/**
+ * Write the bytes of `--raw` content to stdout unchanged, so a redirect or pipe gets
+ * exactly what the server sent (and what a skill manifest digest covers). Only on an
+ * interactive terminal is a final newline added to text that lacks one, so the shell
+ * prompt does not land on the content's last line.
+ */
+export function writeRawContent(data: Buffer, binary: boolean): void {
+  process.stdout.write(data);
+  if (!binary && process.stdout.isTTY && data.length > 0 && data[data.length - 1] !== 0x0a) {
+    process.stdout.write('\n');
+  }
+}
+
 export function formatSuccess(message: string): string {
   return theme.green(`✓ ${message}`);
 }

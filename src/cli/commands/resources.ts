@@ -9,6 +9,7 @@ import {
   formatWarning,
   formatResourceContents,
   formatDirectoryChildren,
+  writeRawContent,
 } from '../output.js';
 import { withMcpClient } from '../helpers.js';
 import { resolvePath, fetchAllPages } from '../../lib/utils.js';
@@ -132,10 +133,8 @@ export async function getResource(
               `Redirect stdout (mcpc ${target} resources-read ${uri} --raw > file) or save with -o <file>.`
           );
         }
-        process.stdout.write(content.data);
-      } else {
-        process.stdout.write(content.data);
       }
+      writeRawContent(content.data, content.binary);
       return;
     }
 
