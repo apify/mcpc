@@ -1698,6 +1698,19 @@ function createSessionProgram(): Command {
 }
 
 /**
+ * Reject a --timeout that is not a positive number, as getOptionsFromCommand does.
+ * The session shortcuts below read their options with extractOptions, which does not check it.
+ */
+function assertValidTimeout(args: string[], timeoutSecs: number | undefined): void {
+  if (timeoutSecs !== undefined && (isNaN(timeoutSecs) || timeoutSecs <= 0)) {
+    const value = args[args.indexOf('--timeout') + 1] ?? '';
+    throw new ClientError(
+      `Invalid --timeout value: "${value}". Must be a positive number (seconds).`
+    );
+  }
+}
+
+/**
  * Detect the "tools-call <tool> --help" shortcut. Returns the tool name when the
  * invocation is a tools-call carrying both a tool name and a help flag; undefined
  * otherwise (a plain "tools-call --help" falls through to Commander's command help).
@@ -1731,6 +1744,7 @@ async function handleSessionCommands(session: string, rawArgs: string[]): Promis
   const argsSlice = args.slice(2);
   if (!hasSubcommand(args) && !argsSlice.includes('--help') && !argsSlice.includes('-h')) {
     const options = extractOptions(args);
+    assertValidTimeout(args, options.timeoutSecs);
     if (options.verbose) setVerbose(true);
     if (options.json) setJsonMode(true);
 
@@ -1748,6 +1762,7 @@ async function handleSessionCommands(session: string, rawArgs: string[]): Promis
   const toolHelpName = extractToolsCallHelpTarget(args);
   if (toolHelpName) {
     const options = extractOptions(args);
+    assertValidTimeout(args, options.timeoutSecs);
     if (options.verbose) setVerbose(true);
     if (options.json) setJsonMode(true);
     await tools.getTool(session, toolHelpName, {

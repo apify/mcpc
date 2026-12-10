@@ -233,6 +233,7 @@ export function suggestCommand(
     resources: 'resources-list',
     prompts: 'prompts-list',
     skills: 'skills-list',
+    tasks: 'tasks-list',
   };
   const prefixSuggestion = prefixSuggestions[normalized];
   if (prefixSuggestion && commands.includes(prefixSuggestion)) {
