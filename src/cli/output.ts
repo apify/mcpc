@@ -96,6 +96,7 @@ export const theme = {
 export function rainbow(text: string): string {
   const len = text.length;
   if (len === 0) return text;
+  if (len === 1) return chalk.hex(themeHex(RAINBOW_HUE_START))(text);
 
   return text
     .split('')

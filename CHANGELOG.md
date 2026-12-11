@@ -9,7 +9,7 @@ Each version opens with a one-line summary, which also opens its GitHub release.
 
 ## [Unreleased]
 
-A bare `mcpc connect` connects only the config entries it checked, stdio servers always restart in the directory they were connected from, a session name stays bound to its server, x402 sessions get a spending budget, Linux hosts without a keyring keep credentials on disk again, OAuth profiles from 0.6 or earlier need a new login, a server can no longer make mcpc restart a healthy session with one oversized response, `close` and `restart` never kill an unrelated process, raw text exports preserve the original bytes, and several `connect` and `--proxy` argument fixes.
+A bare `mcpc connect` connects only the config entries it checked, stdio servers always restart in the directory they were connected from, a session name stays bound to its server, x402 sessions get a spending budget, Linux hosts without a keyring keep credentials on disk again, OAuth profiles from 0.6 or earlier need a new login, a server can no longer make mcpc restart a healthy session with one oversized response, `close` and `restart` never kill an unrelated process, raw text exports preserve the original bytes, `--schema` accepts list `type` values, and several `connect` and `--proxy` argument fixes.
 
 ### Security
 
@@ -29,6 +29,7 @@ A bare `mcpc connect` connects only the config entries it checked, stdio servers
 
 ### Fixed
 
+- `mcpc @session --timeout <seconds>` and `tools-call <tool> --help --timeout <seconds>` now reject a value that is not a positive number (for example `--timeout abc`), as every other command does. Before, the value was not checked and such a request timed out at once.
 - `grep -m/--max-results` with a value that is not a number (for example `-m abc`) is now an error. Before, it hid every match and still exited with code 0.
 - `resources-read --raw` and `skills-get --raw` no longer append a newline to text content when piped or redirected, so saved files keep the original bytes and match skill manifest digests.
 - A restart or `close` no longer kills an unrelated process that was given a dead bridge's PID (after a reboot, for example). The recorded PID is signalled only when the bridge itself still answers; otherwise the session simply gets a new bridge.
@@ -41,6 +42,8 @@ A bare `mcpc connect` connects only the config entries it checked, stdio servers
 - A server target without a scheme whose user info looks local, like `localhost:x@example.com`, now defaults to `https://` instead of `http://`. (#500)
 - `connect --proxy 8080x` and other ports with extra characters (`1e3`, `80.5`) are now rejected instead of silently binding the leading digits. (#503)
 - `logs --since 5` and other values that are neither a duration nor an ISO 8601 timestamp are now rejected instead of being read as a date in 2001. (#506)
+- After a crashed bridge resumes its MCP session, `tools-list`, `prompts-list`, `resources-list` and `resources-templates-list` list the server's items again instead of returning an empty list, `tools-get` finds the tool, and tool results are checked against their output schema again. The SDK client learns no server capabilities when it skips the handshake on resumption, so mcpc now gives it the ones saved at connect. (#484)
+- `tools-get --schema` and `tools-call --schema` no longer report an unchanged tool as changed when a property's `type` is a list, such as `["string", "null"]`. (#521)
 
 ## [0.8.0] - 2026-11-04
 
