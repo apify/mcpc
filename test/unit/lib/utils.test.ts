@@ -347,6 +347,11 @@ describe('getServerHost', () => {
     expect(getServerHost('http://example.com:80')).toBe('example.com');
   });
 
+  it('keeps a port that is only standard for the other scheme', () => {
+    expect(getServerHost('https://example.com:80')).toBe('example.com:80');
+    expect(getServerHost('http://example.com:443')).toBe('example.com:443');
+  });
+
   it('should normalize hostname to lowercase', () => {
     expect(getServerHost('https://EXAMPLE.COM')).toBe('example.com');
     expect(getServerHost('HTTPS://Example.COM')).toBe('example.com');
