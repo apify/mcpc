@@ -391,7 +391,7 @@ jobs:
         # Formula/mcpc.rb at the new npm tarball, installs and `brew test`s it on
         # Linux and macOS, then merges the bump.
         run: |
-          gh workflow run update_formula.yaml --repo apify/homebrew-tap \
+          gh workflow run update_formula.yaml --repo apify/homebrew-tap --ref main \
             --field package=mcpc --field npm_package=@apify/mcpc --field version="${VERSION}"
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
