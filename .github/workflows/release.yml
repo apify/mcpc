@@ -88,13 +88,21 @@ jobs:
             exit 1
           fi
 
+      - name: Get Open Source Release Bot token
+        id: app-token
+        uses: apify/actions/get-github-app-token@fdcde7e606040a4668377b94402d43f37acd5b19 # v1.15.0
+        with:
+          app: apify-open-source-release-bot
+          permissions: |
+            contents: write
+
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-          # Use a PAT so the release job can push the version-bump
-          # commit and tag directly to main, bypassing branch-protection
-          # rulesets that block the default GITHUB_TOKEN.
-          token: ${{ secrets.APIFY_SERVICE_ACCOUNT_GITHUB_TOKEN }}
+          # Use the Open Source Release Bot token so the release job can push
+          # the version-bump commit and tag directly to main, bypassing
+          # branch-protection rulesets that block the default GITHUB_TOKEN.
+          token: ${{ steps.app-token.outputs.token }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
@@ -256,8 +264,7 @@ jobs:
 
             ${{ steps.install-size.outputs.report }}
           target_commitish: ${{ github.sha }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.APIFY_SERVICE_ACCOUNT_GITHUB_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
 
       # ── Release ────────────────────────────────────────────────────
       - name: Bump release version
@@ -342,8 +349,7 @@ jobs:
             ```
 
             ${{ steps.install-size.outputs.report }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.APIFY_SERVICE_ACCOUNT_GITHUB_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
 
   homebrew:
     name: Update Homebrew tap
@@ -371,6 +377,15 @@ jobs:
           done
           curl -sf "https://registry.npmjs.org/@apify/mcpc/${VERSION}" > /dev/null
 
+      - name: Get Open Source Release Bot token
+        id: app-token
+        uses: apify/actions/get-github-app-token@fdcde7e606040a4668377b94402d43f37acd5b19 # v1.15.0
+        with:
+          app: apify-open-source-release-bot
+          repositories: homebrew-tap
+          permissions: |
+            actions: write
+
       - name: Update formula in apify/homebrew-tap
         # `brew install apify/tap/mcpc`. The dispatched workflow points
         # Formula/mcpc.rb at the new npm tarball, installs and `brew test`s it on
@@ -379,4 +394,4 @@ jobs:
           gh workflow run update_formula.yaml --repo apify/homebrew-tap \
             --field package=mcpc --field npm_package=@apify/mcpc --field version="${VERSION}"
         env:
-          GH_TOKEN: ${{ secrets.APIFY_SERVICE_ACCOUNT_GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
