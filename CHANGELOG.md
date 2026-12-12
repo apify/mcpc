@@ -43,6 +43,7 @@ A bare `mcpc connect` connects only the config entries it checked, stdio servers
 - `logs --since 5` and other values that are neither a duration nor an ISO 8601 timestamp are now rejected instead of being read as a date in 2001. (#506)
 - After a crashed bridge resumes its MCP session, `tools-list`, `prompts-list`, `resources-list` and `resources-templates-list` list the server's items again instead of returning an empty list, `tools-get` finds the tool, and tool results are checked against their output schema again. The SDK client learns no server capabilities when it skips the handshake on resumption, so mcpc now gives it the ones saved at connect. (#484)
 - `tools-get --schema` and `tools-call --schema` no longer report an unchanged tool as changed when a property's `type` is a list, such as `["string", "null"]`. (#521)
+- `logs --follow` no longer garbles a non-ASCII character (`é` shows as `��`) when a read of the growing log file ends between the bytes of that character. Each read was decoded on its own, so the split character was replaced on both sides.
 
 ## [0.8.0] - 2026-11-04
 
