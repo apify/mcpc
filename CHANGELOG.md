@@ -43,6 +43,7 @@ A bare `mcpc connect` connects only the config entries it checked, stdio servers
 - `logs --since 5` and other values that are neither a duration nor an ISO 8601 timestamp are now rejected instead of being read as a date in 2001. (#506)
 - After a crashed bridge resumes its MCP session, `tools-list`, `prompts-list`, `resources-list` and `resources-templates-list` list the server's items again instead of returning an empty list, `tools-get` finds the tool, and tool results are checked against their output schema again. The SDK client learns no server capabilities when it skips the handshake on resumption, so mcpc now gives it the ones saved at connect. (#484)
 - `tools-get --schema` and `tools-call --schema` no longer report an unchanged tool as changed when a property's `type` is a list, such as `["string", "null"]`. (#521)
+- `skills-get` no longer refuses a skill whose `SKILL.md` frontmatter writes a character as an escape in a double-quoted string, such as `"caf\u00e9"`. The frontmatter parser decoded only `\n`, `\r`, `\t`, `\"`, `\\` and `\/`, so the value kept the escape text and read as different from the skill's entry. It now decodes all of YAML's double-quoted escapes, including `\x`, `\u` and `\U`.
 
 ## [0.8.0] - 2026-11-04
 
