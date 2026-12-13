@@ -335,9 +335,10 @@ export function getServerHost(urlString: string): string {
   const hostname = url.hostname.toLowerCase();
   const port = url.port;
 
-  // Include port only if non-standard
-  // Standard ports: 443 for https, 80 for http
-  if (port && port !== '443' && port !== '80') {
+  // Include the port only if it is not the default of the URL's own scheme (443 for https,
+  // 80 for http). `URL.port` is already empty for that default, so any port left is
+  // non-standard, including 80 on https and 443 on http.
+  if (port) {
     return `${hostname}:${port}`;
   }
   return hostname;
