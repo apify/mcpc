@@ -1044,14 +1044,14 @@ Extensions are the optional, modular parts of MCP, negotiated through the `exten
 client and server capabilities. Where `mcpc` stands on the
 [official ones](https://modelcontextprotocol.io/extensions/client-matrix):
 
-| **Extension**                                                                                                  | **Identifier**                                             | **Status**                                                                    |
-|:----------------------------------------------------------------------------------------------------------------|:------------------------------------------------------------|:--------------------------------------------------------------------------------|
-| [OAuth client credentials](https://modelcontextprotocol.io/extensions/auth/oauth-client-credentials)           | `io.modelcontextprotocol/oauth-client-credentials`         | ✅ `mcpc login <server> --grant client-credentials`                            |
-| [Enterprise-managed authorization](https://modelcontextprotocol.io/extensions/auth/enterprise-managed-authorization) | `io.modelcontextprotocol/enterprise-managed-authorization` | ✅ `mcpc login <server> --grant id-jag`                                        |
-| [Skills](https://modelcontextprotocol.io/extensions/skills/overview)                                           | `io.modelcontextprotocol/skills`                           | ✅ [`skills-list`, `skills-get`, `resources-directory-read`](#skills) (MCP 2026-07-28 servers) |
-| [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)                                           | `io.modelcontextprotocol/ui`                               | ❌ Interactive HTML interfaces have no equivalent on a terminal                |
-| [Tasks](https://modelcontextprotocol.io/extensions/tasks/overview)                                             | `io.modelcontextprotocol/tasks`                            | ✅ [`tools-call --task/--detach`, `tasks-get`, `tasks-result`, `tasks-cancel`, `tasks-list`](#async-tasks) (MCP 2026-07-28 servers) |
-| [Events](https://github.com/modelcontextprotocol/ext-events)                                                   | `io.modelcontextprotocol/events`                           | 🚧 Not supported yet, planned                                                  |
+| **Extension**                                                                                                  | **Status**                                                                    |
+|:----------------------------------------------------------------------------------------------------------------|:--------------------------------------------------------------------------------|
+| [OAuth client credentials](https://modelcontextprotocol.io/extensions/auth/oauth-client-credentials)           | ✅ `mcpc login <server> --grant client-credentials` ([details](#oauth-client-credentials)) |
+| [Enterprise-managed authorization](https://modelcontextprotocol.io/extensions/auth/enterprise-managed-authorization) | ✅ `mcpc login <server> --grant id-jag` ([details](#enterprise-managed-authorization)) |
+| [Skills](https://modelcontextprotocol.io/extensions/skills/overview)                                           | ✅ `skills-list`, `skills-get`, `resources-directory-read` on MCP 2026-07-28 servers ([details](#skills)) |
+| [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)                                           | ❌ Interactive HTML interfaces have no equivalent on a terminal                |
+| [Tasks](https://modelcontextprotocol.io/extensions/tasks/overview)                                             | ✅ `tools-call --task/--detach`, `tasks-get`, `tasks-result`, `tasks-cancel`, `tasks-list` on MCP 2026-07-28 servers ([details](#async-tasks)) |
+| [Events](https://github.com/modelcontextprotocol/ext-events)                                                   | 🚧 Not supported yet, planned                                                  |
 
 The two auth extensions and tasks are the ones a client declares: `mcpc` declares all three to
 every server it connects to, so a server can tell what this client can do before any token is
