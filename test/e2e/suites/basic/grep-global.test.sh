@@ -157,6 +157,12 @@ DISPLAYED=$(echo "$STDOUT" | jq '[.sessions[] | select(.status == "live") | (.to
 assert_eq "$DISPLAYED" "1"
 test_pass
 
+test_case "global grep -m rejects a value that is not a number"
+run_mcpc grep "e" -m abc
+assert_failure
+assert_contains "$STDERR" "Invalid --max-results"
+test_pass
+
 # =============================================================================
 # Test: Global grep with instructions
 # =============================================================================

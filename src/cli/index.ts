@@ -103,6 +103,20 @@ interface HandlerOptions {
 }
 
 /**
+ * Parse grep's -m/--max-results value, rejecting anything that is not a non-negative integer
+ */
+function parseMaxResults(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  const maxResults = parseInt(value as string, 10);
+  if (isNaN(maxResults) || maxResults < 0) {
+    throw new ClientError(
+      `Invalid --max-results value: "${value as string}". Must be a non-negative integer.`
+    );
+  }
+  return maxResults;
+}
+
+/**
  * Extract options from Commander's Command object
  * Used by command handlers to get parsed options in consistent format
  * Environment variables MCPC_VERBOSE and MCPC_JSON are used as defaults
@@ -914,7 +928,7 @@ ${jsonHelp('`[{ sessionName, tools?: Tool[], resources?: Resource[], prompts?: P
         );
       }
       const globalOpts = getOptionsFromCommand(command);
-      const maxResults = opts.maxResults ? parseInt(opts.maxResults as string, 10) : undefined;
+      const maxResults = parseMaxResults(opts.maxResults);
       const exitCode = await grepCmd.grepAllSessions(pattern, {
         tools: opts.tools as boolean | undefined,
         resources: opts.resources as boolean | undefined,
@@ -1104,7 +1118,7 @@ ${jsonHelp('`{ tools?: Tool[], resources?: Resource[], prompts?: Prompt[], instr
     )
     .action(async (pattern, opts, command) => {
       const globalOpts = getOptionsFromCommand(command);
-      const maxResults = opts.maxResults ? parseInt(opts.maxResults as string, 10) : undefined;
+      const maxResults = parseMaxResults(opts.maxResults);
       const exitCode = await grepCmd.grepSession(session, pattern, {
         tools: opts.tools as boolean | undefined,
         resources: opts.resources as boolean | undefined,
