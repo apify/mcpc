@@ -47,6 +47,7 @@ A bare `mcpc connect` connects only the config entries it checked, stdio servers
 - `tools-get --schema` and `tools-call --schema` no longer report an unchanged tool as changed when a property's `type` is a list, such as `["string", "null"]`. (#521)
 - `skills-get` no longer refuses a skill whose `SKILL.md` frontmatter writes a character as an escape in a double-quoted string, such as `"caf\u00e9"`.
 - `logs --follow` no longer garbles a non-ASCII character (`é` shows as `��`) when a read of the growing log file ends between the bytes of that character. Each read was decoded on its own, so the split character was replaced on both sides.
+- `skills-get` no longer rejects a skill whose frontmatter has a `|` or `>` block with blank lines, `#` lines or extra indentation: block scalars now read as YAML defines them, also as list items. (#508)
 
 ## [0.8.0] - 2026-11-04
 
