@@ -29,6 +29,7 @@ A bare `mcpc connect` connects only the config entries it checked, stdio servers
 
 ### Fixed
 
+- A port, IP address or request id that merely contains `404` or `301`–`308` (for example a server on port `4040` or `3080`) is no longer read as an HTTP status. Before, such an error could mark a working session as expired, or be reported as a 404 or a redirect instead of a timeout.
 - OAuth profiles are no longer mixed up between `https://host:80` and `https://host`, or between `http://host:443` and `http://host`: a port is now dropped only when it is the default of the URL's own scheme.
 - `mcpc @session --timeout <seconds>` and `tools-call <tool> --help --timeout <seconds>` now reject a value that is not a positive number (for example `--timeout abc`), as every other command does. Before, the value was not checked and such a request timed out at once.
 - `grep -m/--max-results` with a value that is not a number (for example `-m abc`) is now an error. Before, it hid every match and still exited with code 0.

@@ -710,6 +710,11 @@ export function isProtocolMismatchError(errorMessage: string): boolean {
   );
 }
 
+// HTTP status codes are matched as whole numbers: error messages also carry ports, IP
+// addresses and request ids, and "10.0.0.5:4040" or "request 14040" is not a 404 (#537).
+const HTTP_404_PATTERN = /\b404\b/;
+const HTTP_REDIRECT_PATTERN = /\b30[1-8]\b/;
+
 /**
  * Check if an error message indicates MCP session expiration.
  * Used to detect when a server has invalidated a session so it can be marked as expired.
@@ -740,7 +745,7 @@ export function isSessionExpiredError(
   // HTTP 404: only treat as session expiration when we had an active session ID.
   // A bare 404 during initial connect typically means the URL is wrong.
   // NOTE: exclude "tool not found" messages which are normal MCP errors.
-  if (msg.includes('404') && !msg.includes('tool')) {
+  if (HTTP_404_PATTERN.test(msg) && !msg.includes('tool')) {
     // If the 404 message explicitly mentions "session", always match
     if (msg.includes('session')) {
       return true;
@@ -760,7 +765,7 @@ export function isHttpRedirectError(errorMessage: string): boolean {
   const msg = errorMessage.toLowerCase();
   return (
     msg.includes('redirect') ||
-    /30[1-8]/.test(msg) ||
+    HTTP_REDIRECT_PATTERN.test(msg) ||
     msg.includes('moved permanently') ||
     msg.includes('moved temporarily')
   );
@@ -785,7 +790,7 @@ export function enrichErrorMessage(errorMessage: string, serverUrl?: string): st
   }
 
   // HTTP 404 (not session-related)
-  if (msg.includes('404')) {
+  if (HTTP_404_PATTERN.test(msg)) {
     return `Server returned 404 Not Found${urlHint}. Check the endpoint URL.\n  Original error: ${errorMessage}`;
   }
 
