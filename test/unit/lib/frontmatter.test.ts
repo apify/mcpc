@@ -129,6 +129,28 @@ folded: >-
     ).toEqual({ literal: 'line one\nline two\n', folded: 'wrapped text' });
   });
 
+  it('decodes YAML escapes in double-quoted strings', () => {
+    expect(
+      parse(
+        [
+          String.raw`accent: "caf\u00e9"`,
+          String.raw`hex: "\x41\x42"`,
+          String.raw`emoji: "smile \U0001F600"`,
+          String.raw`controls: "nul\0 esc\e nbsp\_x"`,
+          String.raw`plain: "q \" s \\ / \t"`,
+          String.raw`single: 'no \u00e9 here'`,
+        ].join('\n')
+      )
+    ).toEqual({
+      accent: 'café',
+      hex: 'AB',
+      emoji: 'smile \u{1F600}',
+      controls: 'nul\0 esc\x1b nbsp\u00a0x',
+      plain: 'q " s \\ / \t',
+      single: 'no \\u00e9 here',
+    });
+  });
+
   it('strips comments but keeps # inside values', () => {
     expect(parse('name: a # trailing\nurl: "https://x/y#frag"')).toEqual({
       name: 'a',

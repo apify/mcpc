@@ -481,20 +481,43 @@ function unquote(text: string): string {
   return text;
 }
 
+/** YAML's single-character escapes in a double-quoted scalar. */
+const DOUBLE_QUOTED_ESCAPES: Record<string, string> = {
+  '0': '\0',
+  a: '\x07',
+  b: '\b',
+  t: '\t',
+  '\t': '\t',
+  n: '\n',
+  v: '\v',
+  f: '\f',
+  r: '\r',
+  e: '\x1b',
+  ' ': ' ',
+  '"': '"',
+  '/': '/',
+  '\\': '\\',
+  N: '\u0085',
+  _: '\u00a0',
+  L: '\u2028',
+  P: '\u2029',
+};
+
 function unescapeQuoted(text: string, quote: string): string {
   if (quote === "'") return text.replace(/''/g, "'");
-  return text.replace(/\\(["\\/nrt])/g, (_, char: string) => {
-    switch (char) {
-      case 'n':
-        return '\n';
-      case 'r':
-        return '\r';
-      case 't':
-        return '\t';
-      default:
-        return char;
+  return text.replace(
+    /\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|(.))/gs,
+    (match, hex2?: string, hex4?: string, hex8?: string, char?: string) => {
+      const code = hex2 ?? hex4 ?? hex8;
+      if (code !== undefined) {
+        const point = Number.parseInt(code, 16);
+        if (hex8 !== undefined) return point <= 0x10ffff ? String.fromCodePoint(point) : match;
+        // \u escapes are UTF-16 units, so a surrogate pair written as two escapes joins up.
+        return String.fromCharCode(point);
+      }
+      return (char !== undefined ? DOUBLE_QUOTED_ESCAPES[char] : undefined) ?? match;
     }
-  });
+  );
 }
 
 /** YAML 1.2 core scalar resolution: null, bool, int, float, else string. */
