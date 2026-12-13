@@ -44,6 +44,7 @@ A bare `mcpc connect` connects only the config entries it checked, stdio servers
 - After a crashed bridge resumes its MCP session, `tools-list`, `prompts-list`, `resources-list` and `resources-templates-list` list the server's items again instead of returning an empty list, `tools-get` finds the tool, and tool results are checked against their output schema again. The SDK client learns no server capabilities when it skips the handshake on resumption, so mcpc now gives it the ones saved at connect. (#484)
 - `tools-get --schema` and `tools-call --schema` no longer report an unchanged tool as changed when a property's `type` is a list, such as `["string", "null"]`. (#521)
 - `skills-get` no longer refuses a skill whose `SKILL.md` frontmatter writes a character as an escape in a double-quoted string, such as `"caf\u00e9"`.
+- `logs --follow` no longer garbles a non-ASCII character (`é` shows as `��`) when a read of the growing log file ends between the bytes of that character. Each read was decoded on its own, so the split character was replaced on both sides.
 
 ## [0.8.0] - 2026-11-04
 
