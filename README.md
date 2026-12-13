@@ -1046,8 +1046,8 @@ client and server capabilities. Where `mcpc` stands on the
 
 | **Extension**                                                                                                  | **Status**                                                                    |
 |:----------------------------------------------------------------------------------------------------------------|:--------------------------------------------------------------------------------|
-| [OAuth client credentials](https://modelcontextprotocol.io/extensions/auth/oauth-client-credentials)           | ✅ `mcpc login <server> --grant client-credentials`                            |
-| [Enterprise-managed authorization](https://modelcontextprotocol.io/extensions/auth/enterprise-managed-authorization) | ✅ `mcpc login <server> --grant id-jag`                                        |
+| [OAuth client credentials](https://modelcontextprotocol.io/extensions/auth/oauth-client-credentials)           | ✅ `mcpc login <server> --grant client-credentials` ([details](#oauth-client-credentials)) |
+| [Enterprise-managed authorization](https://modelcontextprotocol.io/extensions/auth/enterprise-managed-authorization) | ✅ `mcpc login <server> --grant id-jag` ([details](#enterprise-managed-authorization)) |
 | [Skills](https://modelcontextprotocol.io/extensions/skills/overview)                                           | ✅ `skills-list`, `skills-get`, `resources-directory-read` on MCP 2026-07-28 servers ([details](#skills)) |
 | [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)                                           | ❌ Interactive HTML interfaces have no equivalent on a terminal                |
 | [Tasks](https://modelcontextprotocol.io/extensions/tasks/overview)                                             | ✅ `tools-call --task/--detach`, `tasks-get`, `tasks-result`, `tasks-cancel`, `tasks-list` on MCP 2026-07-28 servers ([details](#async-tasks)) |
