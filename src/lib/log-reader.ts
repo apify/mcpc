@@ -8,6 +8,7 @@
 import { readdir, readFile, stat } from 'fs/promises';
 import { createReadStream, watch as fsWatch, type FSWatcher, type Stats } from 'fs';
 import { join } from 'path';
+import { StringDecoder } from 'node:string_decoder';
 import { getLogsDir } from './utils.js';
 
 /**
@@ -293,6 +294,9 @@ export function followLog(
   let queued = false;
   let stopped = false;
   let buffer = '';
+  // One decoder for the whole follow: a read can end inside a multi-byte character,
+  // whose remaining bytes only arrive with the next read.
+  const decoder = new StringDecoder('utf8');
 
   const flush = (chunk: string): void => {
     buffer += chunk;
@@ -323,6 +327,7 @@ export function followLog(
       // Detect rotation: inode changed or size shrunk → reset to start of new file.
       if (inode !== null && (st.ino !== inode || st.size < position)) {
         position = 0;
+        buffer += decoder.end();
         if (buffer) {
           // Emit any partial line we had buffered before rotation.
           onLine(buffer);
@@ -337,9 +342,8 @@ export function followLog(
         const stream = createReadStream(path, {
           start: position,
           end: st.size - 1,
-          encoding: 'utf8',
         });
-        stream.on('data', (chunk) => flush(chunk as string));
+        stream.on('data', (chunk) => flush(decoder.write(chunk as Buffer)));
         stream.on('error', reject);
         stream.on('end', () => {
           position = st.size;
@@ -399,6 +403,7 @@ export function followLog(
       }
       // Final drain to flush any pending tail before exit.
       await drainPending();
+      buffer += decoder.end();
       if (buffer) {
         onLine(buffer);
         buffer = '';
