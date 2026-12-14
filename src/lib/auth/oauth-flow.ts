@@ -632,6 +632,10 @@ function promptForCallbackUrl(expectedState: string): {
     if (cleaned) return;
     cleaned = true;
     rl.close();
+    // Closing readline only pauses stdin. When stdin is a pipe whose writer stays open
+    // (an agent harness, `ssh -T`, `docker exec -i`), the paused pipe still keeps the
+    // process alive, so a finished login would hang forever.
+    (process.stdin as { unref?: () => void }).unref?.();
   };
 
   const promise = new Promise<CallbackResult>((resolve, reject) => {
