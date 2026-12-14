@@ -880,6 +880,9 @@ class BridgeProcess {
         }),
         ...(sessionData._meta && { _meta: sessionData._meta }),
       };
+      // The SDK client gates list requests (and more, see restoreServerCapabilities) on
+      // these capabilities; without them every list comes back empty (#484).
+      this.client.restoreServerCapabilities(sessionData.capabilities);
     }
 
     // Update session with protocol version, MCP session ID, and lastSeenAt
@@ -910,6 +913,8 @@ class BridgeProcess {
       logger.info('Verifying resumed session with ping...');
       await this.client.ping();
       logger.info('Session verification ping succeeded');
+      // Resumption skipped the handshake, and with it the notification stream (#484)
+      await this.client.openNotificationStream();
     }
 
     const sessionUpdate: Parameters<typeof updateSession>[1] = {

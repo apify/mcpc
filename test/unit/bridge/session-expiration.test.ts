@@ -112,6 +112,13 @@ describe('isSessionExpiredError', () => {
   });
 
   describe('edge cases', () => {
+    it('ignores 404 as part of a longer number (#537)', () => {
+      const active = { hadActiveSession: true };
+      expect(isSessionExpiredError('HTTP 500 for request 14040', active)).toBe(false);
+      expect(isSessionExpiredError('connect ETIMEDOUT 10.0.0.5:4040', active)).toBe(false);
+      expect(isSessionExpiredError('Error POSTing to endpoint (HTTP 404)', active)).toBe(true);
+    });
+
     it('handles messages with leading/trailing whitespace', () => {
       expect(isSessionExpiredError('  session not found  ')).toBe(true);
       expect(isSessionExpiredError('  session expired  ')).toBe(true);
@@ -148,6 +155,12 @@ describe('isHttpRedirectError', () => {
     expect(isHttpRedirectError('404 Not Found')).toBe(false);
     expect(isHttpRedirectError('Connection refused')).toBe(false);
     expect(isHttpRedirectError('200 OK')).toBe(false);
+  });
+
+  it('ignores 30x as part of a longer number (#537)', () => {
+    expect(isHttpRedirectError('connect ETIMEDOUT 10.0.0.5:3080')).toBe(false);
+    expect(isHttpRedirectError('request id 13024 failed')).toBe(false);
+    expect(isHttpRedirectError('Error POSTing to endpoint (HTTP 308)')).toBe(true);
   });
 });
 
@@ -191,6 +204,11 @@ describe('enrichErrorMessage', () => {
   it('enriches timeout errors', () => {
     const result = enrichErrorMessage('ETIMEDOUT');
     expect(result).toContain('timed out');
+  });
+
+  it('does not read a port as a status code (#537)', () => {
+    expect(enrichErrorMessage('connect ETIMEDOUT 10.0.0.5:3080')).toContain('timed out');
+    expect(enrichErrorMessage('connect ETIMEDOUT 10.0.0.5:4040')).toContain('timed out');
   });
 
   it('enriches TLS/SSL errors', () => {

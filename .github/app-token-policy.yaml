@@ -1,0 +1,17 @@
+# Which workflows may get GitHub App tokens for this repository through apify/actions/get-github-app-token.
+# Read from the default branch by https://github.com/apify/github-app-oidc-server, see its README for the format.
+# apify-open-source-release-bot has no organization permissions, but every rule still lists explicit `permissions`.
+version: 1
+apps:
+  apify-open-source-release-bot:
+    # Pushes the version bump commit and tag to main and creates the GitHub (pre-)release.
+    # Its homebrew job gets a separate token for apify/homebrew-tap only, allowed by homebrew-tap's policy.
+    - workflow: .github/workflows/release.yml
+      refs:
+        - refs/heads/main
+      environments:
+        - npm
+      events:
+        - workflow_dispatch
+      permissions:
+        contents: write

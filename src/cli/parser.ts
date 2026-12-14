@@ -407,6 +407,19 @@ export function validateArgValues(args: string[]): void {
 }
 
 /**
+ * The raw value of `--timeout`, written as `--timeout <secs>` or `--timeout=<secs>`
+ * (Commander accepts both, so the hand-parsed session shortcuts must too).
+ */
+export function getTimeoutArg(args: string[]): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--timeout') return args[i + 1];
+    if (arg?.startsWith('--timeout=')) return arg.slice('--timeout='.length);
+  }
+  return undefined;
+}
+
+/**
  * Extract option values from args
  * Environment variables MCPC_VERBOSE and MCPC_JSON are used as defaults
  */
@@ -423,10 +436,8 @@ export function extractOptions(args: string[]): {
   };
 
   // Extract --timeout (value is in seconds)
-  const timeoutIndex = args.findIndex((arg) => arg === '--timeout');
-  const timeoutValue =
-    timeoutIndex >= 0 && timeoutIndex + 1 < args.length ? args[timeoutIndex + 1] : undefined;
-  const timeoutSecs = timeoutValue ? parseInt(timeoutValue, 10) : undefined;
+  const timeoutValue = getTimeoutArg(args);
+  const timeoutSecs = timeoutValue !== undefined ? parseInt(timeoutValue, 10) : undefined;
 
   // Extract --profile
   const profileIndex = args.findIndex((arg) => arg === '--profile');
