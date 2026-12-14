@@ -41,6 +41,7 @@ import { X402_SCHEME_PREFERENCES } from '../lib/index.js';
 import { parseX402BudgetUsd } from '../lib/x402/budget.js';
 import {
   extractOptions,
+  getTimeoutArg,
   preProcessSkillArgv,
   preProcessX402Argv,
   getVerboseFromEnv,
@@ -107,8 +108,8 @@ interface HandlerOptions {
  */
 function parseMaxResults(value: unknown): number | undefined {
   if (value === undefined) return undefined;
-  const maxResults = parseInt(value as string, 10);
-  if (isNaN(maxResults) || maxResults < 0) {
+  const maxResults = /^\d+$/.test(value as string) ? parseInt(value as string, 10) : NaN;
+  if (isNaN(maxResults)) {
     throw new ClientError(
       `Invalid --max-results value: "${value as string}". Must be a non-negative integer.`
     );
@@ -1717,7 +1718,7 @@ function createSessionProgram(): Command {
  */
 function assertValidTimeout(args: string[], timeoutSecs: number | undefined): void {
   if (timeoutSecs !== undefined && (isNaN(timeoutSecs) || timeoutSecs <= 0)) {
-    const value = args[args.indexOf('--timeout') + 1] ?? '';
+    const value = getTimeoutArg(args) ?? '';
     throw new ClientError(
       `Invalid --timeout value: "${value}". Must be a positive number (seconds).`
     );

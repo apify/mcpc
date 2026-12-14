@@ -142,6 +142,23 @@ subscribe_uri="test://dynamic/counter"
 run_mcpc "$SESSION" resources-subscribe "$subscribe_uri" "$TEST_TMP/resume-sync.txt"
 assert_success
 assert_not_contains "$STDOUT" "does not support resource subscriptions"
+test_pass
+
+# Test: resumption skips the handshake, and with it the SDK's standalone notification
+# stream; the bridge has to open it itself or every sync silently goes stale
+test_case "resumed session still receives server notifications"
+before=$(cat "$TEST_TMP/resume-sync.txt")
+curl -s -X POST "$TEST_SERVER_URL/control/bump-counter" >/dev/null
+synced=""
+for _ in $(seq 1 50); do
+  synced=$(cat "$TEST_TMP/resume-sync.txt")
+  [[ "$synced" != "$before" ]] && break
+  sleep 0.2
+done
+if [[ "$synced" == "$before" ]]; then
+  test_fail "synced file was not updated after resources/updated (still: $before)"
+  exit 1
+fi
 run_mcpc "$SESSION" resources-unsubscribe "$subscribe_uri"
 assert_success
 test_pass

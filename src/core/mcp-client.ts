@@ -212,6 +212,8 @@ export interface McpClientOptions extends ClientOptions {
  */
 interface TransportWithTermination extends Transport {
   terminateSession?: () => Promise<void>;
+  /** Streamable HTTP only: opens the standalone SSE stream (`GET`), see openNotificationStream. */
+  resumeStream?: (lastEventId: string) => Promise<void>;
 }
 
 /**
@@ -592,9 +594,7 @@ export class McpClient implements IMcpClient {
    * request, it registers no list-changed handlers, and tool output schemas go
    * unchecked because no `tools/list` result is ever cached (#484). The bridge passes
    * the capabilities persisted by the connect that ran the handshake. Over Streamable
-   * HTTP the list-changed handlers still receive nothing, because resumption also skips
-   * the `notifications/initialized` that makes the SDK transport open its standalone
-   * SSE stream.
+   * HTTP the handlers receive nothing until `openNotificationStream()` is called too.
    *
    * The SDK has no public way to resume with known capabilities, so this sets the field
    * the handshake would have set and registers the handlers it would have registered.
@@ -609,6 +609,29 @@ export class McpClient implements IMcpClient {
       sdkClient._setupListChangedHandlers(sdkClient._listChangedConfig);
     }
     this.logger.debug('Restored server capabilities of the resumed session:', capabilities);
+  }
+
+  /**
+   * Open the stream a resumed Streamable HTTP session receives server notifications on.
+   *
+   * The SDK transport opens its standalone SSE stream (`GET` on the MCP endpoint) when the
+   * client sends `notifications/initialized`. Resuming by MCP session ID skips the
+   * handshake, so that never happens: list-changed and `resources/updated` notifications
+   * would be lost for the rest of the connection, leaving the tools cache and every
+   * resource-to-file sync stale. `resumeStream('')` is the transport's public way to open
+   * the same stream; an empty event ID sends no `Last-Event-ID`.
+   *
+   * No-op on stdio. A server without the stream answers 405, which the SDK accepts
+   * silently; any other failure is logged and left alone, as it is after a handshake.
+   */
+  async openNotificationStream(): Promise<void> {
+    if (typeof this.transport?.resumeStream !== 'function') return;
+    try {
+      await this.transport.resumeStream('');
+      this.logger.debug('Opened the notification stream of the resumed session');
+    } catch (error) {
+      this.logger.warn('Could not open the notification stream of the resumed session:', error);
+    }
   }
 
   /**
@@ -1278,7 +1301,7 @@ export class McpClient implements IMcpClient {
   // cooperative acknowledgement, and there is no listing — a client follows the tasks it
   // created (the bridge keeps that record for `tasks-list`).
   //
-  // The v2 SDK (2.4.0) has a client API for neither: it kept the 2025 wire schemas as
+  // The v2 SDK (2.5.0) has a client API for neither: it kept the 2025 wire schemas as
   // importable vocabulary, and of the extension it knows just enough to let `tasks/get`
   // and `tasks/cancel` through its outbound era gate (when issued with an explicit result
   // schema) and to set the `Mcp-Name` routing header on them. So every task request goes

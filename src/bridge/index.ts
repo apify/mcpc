@@ -891,6 +891,8 @@ class BridgeProcess {
       logger.info('Verifying resumed session with ping...');
       await this.client.ping();
       logger.info('Session verification ping succeeded');
+      // Resumption skipped the handshake, and with it the notification stream (#484)
+      await this.client.openNotificationStream();
     }
 
     const sessionUpdate: Parameters<typeof updateSession>[1] = {

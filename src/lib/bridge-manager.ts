@@ -36,6 +36,7 @@ import {
   MCP_SESSION_ID_ARG_PREFIX,
 } from './utils.js';
 import { updateSession, getSession } from './sessions.js';
+import { isSupportedProtocolVersion } from '../core/protocol.js';
 import { createLogger } from './logger.js';
 import {
   ClientError,
@@ -246,7 +247,11 @@ export async function startBridge(options: StartBridgeOptions): Promise<StartBri
   } else if (mcpSessionId) {
     args.push(`${MCP_SESSION_ID_ARG_PREFIX}${mcpSessionId}`);
     logger.debug(`Passing MCP session ID for resumption: ${mcpSessionId}`);
-    if (protocolVersion) {
+    // Negotiated with the server and read back from sessions.json: pass it on only when
+    // it is a version mcpc knows, so it can never be read as another bridge flag either.
+    if (protocolVersion && !isSupportedProtocolVersion(protocolVersion)) {
+      logger.warn('Stored protocol version is not a supported one, not passing it to the bridge');
+    } else if (protocolVersion) {
       args.push('--protocol-version', protocolVersion);
       logger.debug(`Passing negotiated protocol version for resumption: ${protocolVersion}`);
     }
