@@ -19,6 +19,8 @@ import {
   preProcessSkillArgv,
   preProcessX402Argv,
   parseProxyArg,
+  getTimeoutArg,
+  extractOptions,
 } from '../../../src/cli/parser.js';
 import { ClientError } from '../../../src/lib/errors.js';
 
@@ -910,5 +912,19 @@ describe('preProcessSkillArgv', () => {
 
   it('leaves argv without `--skill` untouched', () => {
     expect(preProcessSkillArgv([...head, 'help'])).toEqual([...head, 'help']);
+  });
+});
+
+describe('getTimeoutArg', () => {
+  it('reads both spellings of --timeout', () => {
+    expect(getTimeoutArg(['node', 'mcpc', '@s', '--timeout', '5'])).toBe('5');
+    expect(getTimeoutArg(['node', 'mcpc', '@s', '--timeout=5'])).toBe('5');
+    expect(getTimeoutArg(['node', 'mcpc', '@s', '--timeout=abc'])).toBe('abc');
+    expect(getTimeoutArg(['node', 'mcpc', '@s'])).toBeUndefined();
+  });
+
+  it('feeds extractOptions, so --timeout=<secs> is not silently dropped', () => {
+    expect(extractOptions(['node', 'mcpc', '@s', '--timeout=5']).timeoutSecs).toBe(5);
+    expect(extractOptions(['node', 'mcpc', '@s', '--timeout=abc']).timeoutSecs).toBeNaN();
   });
 });

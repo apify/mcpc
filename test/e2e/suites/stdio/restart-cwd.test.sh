@@ -155,6 +155,8 @@ run_mcpc_in "$OTHER_DIR"
 assert_success
 run_mcpc_in "$OTHER_DIR"
 assert_success
+# The listing must point at the one command that works for such a session
+assert_contains "$STDOUT" "mcpc $SESSION restart"
 run_mcpc_in "$OTHER_DIR" "$SESSION" tools-list
 assert_failure
 assert_contains "$STDERR" "no recorded working directory"

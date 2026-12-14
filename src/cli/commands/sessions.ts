@@ -190,7 +190,12 @@ export async function listSessionsAndAuthProfiles(options: {
         if (status === 'unauthorized') {
           console.log(chalk.dim(`    ↳ run: mcpc ${session.name} restart`));
         } else if (status === 'crashed') {
-          console.log(chalk.dim(`    ↳ run: mcpc ${session.name}`));
+          // A stdio session from before mcpc recorded its working directory is never
+          // restarted automatically (see resolveSessionCwd); only an explicit restart works.
+          const needsRestart = session.server.command !== undefined && !session.cwd;
+          console.log(
+            chalk.dim(`    ↳ run: mcpc ${session.name}${needsRestart ? ' restart' : ''}`)
+          );
         } else if (status === 'expired') {
           console.log(chalk.dim(`    ↳ run: mcpc ${session.name} restart`));
         } else if (status === 'disconnected') {
