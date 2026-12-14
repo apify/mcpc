@@ -51,6 +51,18 @@ describe('loadConfig', () => {
     expect(testServer?.url).toBe('https://test.example.com');
   });
 
+  // Windows PowerShell 5.1 `Set-Content -Encoding UTF8` and older Notepad save JSON with a BOM
+  it('should load a config file saved with a UTF-8 BOM', () => {
+    const configPath = join(TEST_DIR, 'bom-config.json');
+    const content = JSON.stringify({
+      mcpServers: { 'خادم-bom': { url: 'https://test.example.com' } },
+    });
+    writeFileSync(configPath, '\uFEFF' + content, 'utf-8');
+
+    const config = loadConfig(configPath);
+    expect(Object.keys(config.mcpServers)).toEqual(['خادم-bom']);
+  });
+
   it('should throw on missing file', () => {
     const configPath = join(TEST_DIR, 'non-existent.json');
     expect(() => loadConfig(configPath)).toThrow(ClientError);
@@ -800,6 +812,19 @@ describe('scanMcpConfigFiles', () => {
     expect(scan.discovered).toHaveLength(0);
     expect(scan.empty).toHaveLength(1);
     expect(scan.empty[0]?.path).toContain('mcp.json');
+  });
+
+  it('discovers a config file saved with a UTF-8 BOM', () => {
+    const { home, cwd } = freshDirs('bom');
+    writeFileSync(
+      join(cwd, '.mcp.json'),
+      '\uFEFF' + JSON.stringify({ mcpServers: { foo: { url: 'https://foo.example.com' } } }),
+      'utf-8'
+    );
+
+    const scan = scanMcpConfigFiles({ homeDir: home, cwd, platform: 'linux' });
+    expect(scan.errors).toHaveLength(0);
+    expect(scan.discovered).toHaveLength(1);
   });
 
   it('returns a populated config under `discovered` with no `empty` entries', () => {

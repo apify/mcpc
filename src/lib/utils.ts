@@ -67,6 +67,14 @@ export async function fetchAllPages<TPage extends { nextCursor?: string | undefi
 }
 
 /**
+ * Drop a leading UTF-8 byte order mark. Windows editors and PowerShell 5.1 (`-Encoding UTF8`)
+ * write one into JSON files, and JSON.parse rejects it.
+ */
+export function stripBom(text: string): string {
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
+/**
  * Expand tilde (~) to home directory in paths
  */
 export function expandHome(filepath: string): string {
