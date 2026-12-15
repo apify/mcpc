@@ -41,6 +41,14 @@ describe('schema-validator', () => {
       expect(loaded).toEqual(schema);
     });
 
+    it('loads a schema file saved with a UTF-8 BOM', async () => {
+      const schemaPath = join(tempDir, 'bom-schema.json');
+      const schema = { name: 'test', description: 'وصف الأداة' };
+      await writeFile(schemaPath, '\uFEFF' + JSON.stringify(schema), 'utf-8');
+
+      await expect(loadSchemaFromFile(schemaPath)).resolves.toEqual(schema);
+    });
+
     it('throws error for non-existent file', async () => {
       await expect(loadSchemaFromFile('/nonexistent/path.json')).rejects.toThrow(
         'Schema file not found'
