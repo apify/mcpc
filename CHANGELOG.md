@@ -9,7 +9,7 @@ Each version opens with a one-line summary, which also opens its GitHub release.
 
 ## [Unreleased]
 
-Security hardening for sessions, stdio servers, OAuth and x402 (with a per-session spending budget), plus many connect, skills-get and crash-recovery fixes.
+Security hardening for sessions, stdio servers, OAuth and x402, a per-session x402 spending budget, and many reliability fixes.
 
 ### Added
 
@@ -18,6 +18,7 @@ Security hardening for sessions, stdio servers, OAuth and x402 (with a per-sessi
 ### Changed
 
 - Updated to MCP TypeScript SDK 2.5.0.
+- Upgrading from 0.8 needs up to three one-time steps, each explained under Security below: run `mcpc @session restart` for every stdio session from the directory its server should run in; on Linux without a Secret Service, log in again and reconnect sessions created with `--header` or a stdio `env`; and run `mcpc login <server>` again for OAuth profiles created by 0.6.0 or earlier.
 
 ### Security
 
@@ -25,12 +26,12 @@ Security hardening for sessions, stdio servers, OAuth and x402 (with a per-sessi
 - A stdio server is now always restarted in the directory its session was connected from. Before, a session whose bridge had stopped was restarted by whichever `mcpc` command ran next, in that command's directory, so `node server.js` or `npx <pkg>` could run another directory's code with the session's `env` values. A stdio session created by an earlier version has no recorded directory and is no longer restarted automatically: run `mcpc @session restart` once from the directory its server should run in.
 - `connect` no longer re-points an existing session at a different server. Before, a session whose bridge was down was silently re-targeted while keeping its `--x402` and `--insecure` settings, MCP session id and resource-to-file syncs, and a config entry named after a session could take it over in a bulk `connect`. It is now refused: close the session first or use another name.
 - Reconnecting a session with `connect` applies exactly the options of that command. `--x402`, `--insecure`, `--proxy`, the profile and stored headers from an earlier connect are no longer kept when the new one does not ask for them.
-- x402: a session now pays at most its budget in total, `$10` by default or `connect --x402-budget <usd>`. Before, the server named the amount of every payment with no upper bound. A payment over the budget is refused with an error, and `mcpc` shows how much each session has used.
+- x402: a session now pays at most its budget in total (`connect --x402-budget <usd>`, `$10` by default), and a payment over it is refused. Before, the server named the amount of every payment with no upper bound.
 - x402: payments are made only for tool calls. A server answering the handshake, `tools/list` or the 30-second keepalive ping with HTTP 402 used to receive a signed payment for each, without any tool being called.
 - x402: only USDC is paid, an authorization is valid for at most 24 hours however long the server asks for, and `--x402` is refused for a bare `mcpc connect` (config auto-discovery).
 - On Linux without a Secret Service (headless servers, containers, CI), credentials and the x402 wallet are stored in the `0600` files under `~/.mcpc` again. In 0.8.0 they went to the kernel keyring, which is kept in memory only, so they were lost on reboot. On such a host, log in again after upgrading and reconnect sessions created with `--header` or a stdio `env` (`mcpc @session close`, then `connect`); an x402 wallet still in the kernel keyring is moved to `wallets.json` automatically.
 - OAuth profiles created by mcpc 0.6.0 or earlier are no longer refreshed: run `mcpc login <server>` once. Such a profile has no record of the authorization server that issued its tokens, so a refresh asked the MCP server where to send the refresh token, and a compromised server could name its own endpoint and collect it. Profiles created by 0.7.0 or later are unaffected.
-- A response over the 10 MB limit between mcpc and its background bridge is now an ordinary error that states the size and the limit. Before, any server could make mcpc stop a healthy session, start a new one and fetch the same oversized result again, and a tool call that did run was reported as "may or may not have executed". An oversized request is refused before it is sent.
+- A response over the 10 MB limit between mcpc and its background bridge is now an ordinary error that states the size and the limit. Before, any server could use one to make mcpc restart a healthy session and fetch the same oversized result again.
 - A server-issued `MCP-Session-Id` that looks like a command-line flag (for example `--insecure`) can no longer change how the session's bridge starts when the session is resumed.
 - `resources-subscribe` and `resources-read -o` write through a temporary file with an unguessable name that must not already exist, so a symlink planted in a shared target directory cannot redirect the server's content.
 - `connect --profile` with a lowercase `authorization` header is now refused like `Authorization`, instead of attaching both credentials. Header names are also compared case-insensitively when matching an existing session.
@@ -43,24 +44,23 @@ Security hardening for sessions, stdio servers, OAuth and x402 (with a per-sessi
 - `mcpc @session restart` no longer reconnects a session without its `--header` values when they cannot be found in the keychain; it now stops with the same "Missing HTTP header(s)" error and recreate hint as an automatic restart, and leaves the session untouched.
 - A port, IP address or request id that merely contains `404` or `301`–`308` (for example a server on port `4040` or `3080`) is no longer read as an HTTP status. Before, such an error could mark a working session as expired, or be reported as a 404 or a redirect instead of a timeout.
 - OAuth profiles are no longer mixed up between `https://host:80` and `https://host`, or between `http://host:443` and `http://host`: a port is now dropped only when it is the default of the URL's own scheme.
-- `mcpc @session --timeout <seconds>` and `tools-call <tool> --help --timeout <seconds>` now reject a value that is not a positive number (for example `--timeout abc`), as every other command does, and accept the `--timeout=<seconds>` spelling instead of ignoring it. Before, the value was not checked and such a request timed out at once.
+- `mcpc @session --timeout <seconds>` and `tools-call <tool> --help --timeout <seconds>` now reject a value that is not a positive number (for example `--timeout abc`) and accept the `--timeout=<seconds>` spelling. Before, such a request timed out at once.
 - `grep -m/--max-results` with a value that is not a number (for example `-m abc` or `-m 5abc`) is now an error. Before, it hid every match and still exited with code 0.
-- `resources-read --raw` and `skills-get --raw` no longer append a newline to text content when piped or redirected, so saved files keep the original bytes and match skill manifest digests.
+- `resources-read --raw` and `skills-get --raw` no longer append a newline to text content when piped or redirected, so saved files keep the original bytes and match skill manifest digests. On a terminal the output still ends with a newline.
 - A restart or `close` no longer kills an unrelated process that was given a dead bridge's PID (after a reboot, for example). The recorded PID is signalled only when the bridge itself still answers; otherwise the session simply gets a new bridge.
 - `close`, `restart` and crash recovery now give the old bridge up to 10 seconds to finish its own shutdown before force-killing it, instead of one second, so a stdio server that is slow to exit is no longer orphaned and the request that ends the server-side session is no longer cut short.
 - `tools-call --schema` now finds the tool on any page of a paginated tool list, instead of reporting "Tool not found" for tools past the first page.
 - The fallback credentials file (`~/.mcpc/credentials.json`, used when no OS keychain is available) is now replaced atomically, so a crash mid-write can no longer lose every stored credential.
 - `connect` with several `-H`/`--header` options now stores and sends every header, not just the last one. (#490)
-- `connect --proxy [::1]:8080` now binds the proxy to the IPv6 address in brackets instead of failing with a misleading "port already in use" error. (#497)
-- `connect [::1]:8080` without a scheme now defaults to `http://` like `localhost`, the session list shows IPv6 proxy addresses in brackets, and `--proxy` reports why it cannot bind instead of always saying the port is in use. (#497)
+- IPv6 addresses in brackets now work in `connect`: `--proxy [::1]:8080` binds that address, `connect [::1]:8080` defaults to `http://` like `localhost`, and `--proxy` reports why it cannot bind instead of always saying the port is in use. (#497)
 - A server target without a scheme whose user info looks local, like `localhost:x@example.com`, now defaults to `https://` instead of `http://`. (#500)
 - `connect --proxy 8080x` and other ports with extra characters (`1e3`, `80.5`) are now rejected instead of silently binding the leading digits. (#503)
 - `logs --since 5` and other values that are neither a duration nor an ISO 8601 timestamp are now rejected instead of being read as a date in 2001. (#506)
-- After a crashed bridge resumes its MCP session, `tools-list`, `prompts-list`, `resources-list` and `resources-templates-list` list the server's items again instead of returning an empty list, `tools-get` finds the tool, and tool results are checked against their output schema again. The SDK client learns no server capabilities when it skips the handshake on resumption, so mcpc now gives it the ones saved at connect. (#484)
+- After a crashed bridge resumes its MCP session, `tools-list`, `prompts-list`, `resources-list` and `resources-templates-list` list the server's items again instead of returning an empty list, `tools-get` finds the tool, and tool results are checked against their output schema again. (#484)
 - After a crashed bridge resumes its MCP session, server notifications arrive again: `resources-subscribe` files keep syncing and `tools-list` picks up changes. Before, both silently went stale until `mcpc @session restart`.
 - `tools-get --schema` and `tools-call --schema` no longer report an unchanged tool as changed when a property's `type` is a list, such as `["string", "null"]`. (#521)
 - `skills-get` no longer refuses a skill whose `SKILL.md` frontmatter writes a character as an escape in a double-quoted string, such as `"caf\u00e9"`.
-- `logs --follow` no longer garbles a non-ASCII character (`é` shows as `��`) when a read of the growing log file ends between the bytes of that character. Each read was decoded on its own, so the split character was replaced on both sides.
+- `logs --follow` no longer garbles a non-ASCII character (`é` shows as `��`) when a read of the growing log file ends between the bytes of that character.
 - `skills-get` no longer rejects a skill whose frontmatter has a `|` or `>` block with blank lines, `#` lines or extra indentation: block scalars now read as YAML defines them, also as list items. (#508)
 
 ## [0.8.0] - 2026-11-04
