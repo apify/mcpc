@@ -38,6 +38,7 @@ Security hardening for sessions, stdio servers, OAuth and x402 (with a per-sessi
 
 ### Fixed
 
+- Config files and `--schema` files saved with a UTF-8 byte order mark (Windows PowerShell 5.1, older Notepad) now load instead of failing as invalid JSON.
 - `mcpc login` no longer hangs after a successful login when the callback URL was pasted and stdin is a pipe that stays open (an agent harness, `ssh -T`, `docker exec -i`).
 - `mcpc @session restart` no longer reconnects a session without its `--header` values when they cannot be found in the keychain; it now stops with the same "Missing HTTP header(s)" error and recreate hint as an automatic restart, and leaves the session untouched.
 - A port, IP address or request id that merely contains `404` or `301`–`308` (for example a server on port `4040` or `3080`) is no longer read as an HTTP status. Before, such an error could mark a working session as expired, or be reported as a 404 or a redirect instead of a timeout.
