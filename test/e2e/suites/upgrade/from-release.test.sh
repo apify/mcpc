@@ -96,7 +96,9 @@ kill_bridge() {
   local pid
   pid=$(session_field "$1" ".pid")
   assert_not_empty "$pid" "session $1 should have a bridge PID"
-  if [[ "${2:-}" == "--tree" ]]; then
+  # The PID in sessions.json is a Windows PID there, which Git Bash's `kill` (MSYS PIDs
+  # only) cannot signal; _kill_tree also runs taskkill, which is as abrupt as SIGKILL.
+  if [[ "${2:-}" == "--tree" ]] || is_windows; then
     _kill_tree "$pid"
   else
     kill -9 "$pid" 2>/dev/null || true
