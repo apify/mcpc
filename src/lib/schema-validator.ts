@@ -7,6 +7,7 @@ import { readFile } from 'fs/promises';
 import { ClientError } from './errors.js';
 import { createLogger } from './logger.js';
 import { getOwnProperty } from './own-property.js';
+import { stripBom } from './utils.js';
 
 const logger = createLogger('schema-validator');
 
@@ -63,7 +64,7 @@ export interface ValidationResult {
 export async function loadSchemaFromFile(schemaPath: string): Promise<unknown> {
   try {
     const content = await readFile(schemaPath, 'utf-8');
-    return JSON.parse(content);
+    return JSON.parse(stripBom(content));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       throw new ClientError(`Schema file not found: ${schemaPath}`);

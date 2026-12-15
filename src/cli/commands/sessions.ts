@@ -39,6 +39,7 @@ import {
   stopBridge,
   reconnectCrashedSessions,
   loadSessionEnv,
+  loadSessionHeaders,
   resolveSessionCwd,
 } from '../../lib/bridge-manager.js';
 import chalk from 'chalk';
@@ -405,6 +406,12 @@ export async function restartSession(
     cwd = resolveSessionCwd(name, session);
   }
 
+  // Load headers and the stdio server's env from the keychain before touching the old
+  // bridge: a session whose stored credentials are gone is refused and left as it was,
+  // never reconnected without them.
+  const headers = await loadSessionHeaders(name, session.server?.headers);
+  const env = await loadSessionEnv(name, session.server?.env);
+
   // Stop the bridge (even if it's alive). Graceful so the old bridge sends an HTTP DELETE
   // to terminate its MCP session before exiting: an explicit restart starts a *fresh*
   // session (see the note below), so the previous server-side session must be released
@@ -421,11 +428,6 @@ export async function restartSession(
   if (!serverConfig) {
     throw new ClientError(`Session ${name} has no server configuration`);
   }
-
-  // Load headers and the stdio server's env from keychain if present
-  const { readKeychainSessionHeaders } = await import('../../lib/auth/keychain.js');
-  const headers = await readKeychainSessionHeaders(name);
-  const env = await loadSessionEnv(name, serverConfig.env);
 
   // Resolve auth profile: use stored profile, or auto-detect a "default" profile.
   // This handles the case where user creates a session without auth, then later runs

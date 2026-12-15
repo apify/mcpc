@@ -58,6 +58,32 @@ jobs:
             slug: auth-client-credentials-basic
           - scenario: auth/client-credentials-jwt
             slug: auth-client-credentials-jwt
+          - scenario: auth/metadata-default
+            slug: auth-metadata-default
+          - scenario: auth/metadata-var1
+            slug: auth-metadata-var1
+          - scenario: auth/metadata-var2
+            slug: auth-metadata-var2
+          - scenario: auth/scope-from-scopes-supported
+            slug: auth-scope-from-scopes-supported
+          - scenario: auth/scope-omitted-when-undefined
+            slug: auth-scope-omitted-when-undefined
+          - scenario: auth/token-endpoint-auth-basic
+            slug: auth-token-endpoint-auth-basic
+          - scenario: auth/token-endpoint-auth-post
+            slug: auth-token-endpoint-auth-post
+          - scenario: auth/token-endpoint-auth-none
+            slug: auth-token-endpoint-auth-none
+          - scenario: auth/pre-registration
+            slug: auth-pre-registration
+          - scenario: auth/2025-03-26-oauth-endpoint-fallback
+            slug: auth-2025-03-26-oauth-endpoint-fallback
+          - scenario: auth/resource-mismatch
+            slug: auth-resource-mismatch
+          - scenario: auth/offline-access-scope
+            slug: auth-offline-access-scope
+          - scenario: auth/offline-access-not-supported
+            slug: auth-offline-access-not-supported
           - scenario: sse-retry
             slug: sse-retry
 

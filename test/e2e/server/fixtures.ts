@@ -11,7 +11,7 @@
  * columns of the protocol-version test matrix.
  */
 
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 
 import type http from 'http';
 
@@ -733,6 +733,11 @@ export interface OAuthEndpointsConfig {
   clientSecret: string;
   /** Serve /token but NOT the .well-known metadata (forces --token-endpoint). */
   noMetadata: boolean;
+  /**
+   * Act as a full authorization server for the interactive authorization-code flow
+   * instead (see `handleAuthCodeEndpoints`), and require its tokens on every other request.
+   */
+  authCode?: boolean;
 }
 
 /**
@@ -746,6 +751,10 @@ export async function handleOAuthEndpoints(
   url: URL,
   config: OAuthEndpointsConfig
 ): Promise<boolean> {
+  if (config.authCode) {
+    return handleAuthCodeEndpoints(req, res, url, config.port);
+  }
+
   if (
     !config.noMetadata &&
     url.pathname === '/.well-known/oauth-authorization-server' &&
@@ -876,4 +885,268 @@ export async function applyScopeGate(
   });
   res.end(JSON.stringify({ error: 'insufficient_scope' }));
   return { handled: true };
+}
+
+// =============================================================================
+// Mock authorization server for the interactive authorization-code flow
+// =============================================================================
+//
+// A deliberately small OAuth 2.1 authorization server that shares the MCP server's origin:
+// protected-resource and authorization-server metadata, dynamic client registration, an
+// /authorize endpoint that approves at once (there is no user to ask), and a /token endpoint
+// that verifies PKCE and rotates refresh tokens. Every request it handles is recorded so a
+// suite can assert on what mcpc actually sent; the /oauth-test/* endpoints read that record
+// and switch behaviour (token lifetime, a denying /authorize).
+
+interface AuthCodeState {
+  clients: Map<string, { redirectUris: string[] }>;
+  codes: Map<
+    string,
+    { clientId: string; redirectUri: string; challenge: string; scope?: string; resource?: string }
+  >;
+  /** access token -> expiry (epoch millis) */
+  accessTokens: Map<string, number>;
+  /** refresh token -> what it was issued for */
+  refreshTokens: Map<string, { clientId: string; scope?: string }>;
+  log: Array<{ endpoint: string; params: Record<string, string> }>;
+  accessTokenTtlSecs: number;
+  authorizeMode: 'approve' | 'deny';
+}
+
+const authCodeState: AuthCodeState = {
+  clients: new Map(),
+  codes: new Map(),
+  accessTokens: new Map(),
+  refreshTokens: new Map(),
+  log: [],
+  accessTokenTtlSecs: 3600,
+  authorizeMode: 'approve',
+};
+
+function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+
+function issueTokens(
+  clientId: string,
+  scope: string | undefined
+): {
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  refresh_token: string;
+  scope?: string;
+} {
+  const accessToken = `at-${randomUUID()}`;
+  const refreshToken = `rt-${randomUUID()}`;
+  authCodeState.accessTokens.set(accessToken, Date.now() + authCodeState.accessTokenTtlSecs * 1000);
+  authCodeState.refreshTokens.set(refreshToken, { clientId, ...(scope ? { scope } : {}) });
+  issuedTokenScopes.set(accessToken, scope ?? '');
+  return {
+    access_token: accessToken,
+    token_type: 'Bearer',
+    expires_in: authCodeState.accessTokenTtlSecs,
+    refresh_token: refreshToken,
+    ...(scope ? { scope } : {}),
+  };
+}
+
+/**
+ * Serve the mock authorization server and guard everything else with its tokens.
+ * Returns true when the request was answered here (including with a 401).
+ */
+async function handleAuthCodeEndpoints(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  url: URL,
+  port: number
+): Promise<boolean> {
+  const origin = `http://localhost:${port}`;
+  const state = authCodeState;
+
+  if (url.pathname.startsWith('/.well-known/oauth-protected-resource') && req.method === 'GET') {
+    sendJson(res, 200, {
+      resource: `${origin}/`,
+      authorization_servers: [origin],
+      bearer_methods_supported: ['header'],
+      scopes_supported: ['read', 'write'],
+    });
+    return true;
+  }
+
+  if (url.pathname === '/.well-known/oauth-authorization-server' && req.method === 'GET') {
+    sendJson(res, 200, {
+      issuer: origin,
+      authorization_endpoint: `${origin}/authorize`,
+      token_endpoint: `${origin}/token`,
+      registration_endpoint: `${origin}/register`,
+      response_types_supported: ['code'],
+      grant_types_supported: ['authorization_code', 'refresh_token'],
+      code_challenge_methods_supported: ['S256'],
+      token_endpoint_auth_methods_supported: ['none'],
+      scopes_supported: ['read', 'write'],
+      authorization_response_iss_parameter_supported: true,
+    });
+    return true;
+  }
+
+  if (url.pathname === '/register' && req.method === 'POST') {
+    let metadata: { redirect_uris?: unknown };
+    try {
+      metadata = JSON.parse(await readBody(req)) as { redirect_uris?: unknown };
+    } catch {
+      sendJson(res, 400, { error: 'invalid_client_metadata' });
+      return true;
+    }
+    const redirectUris = Array.isArray(metadata.redirect_uris)
+      ? metadata.redirect_uris.filter((uri): uri is string => typeof uri === 'string')
+      : [];
+    if (redirectUris.length === 0) {
+      sendJson(res, 400, { error: 'invalid_redirect_uri' });
+      return true;
+    }
+    const clientId = `client-${randomUUID()}`;
+    state.clients.set(clientId, { redirectUris });
+    state.log.push({ endpoint: 'register', params: { redirect_uris: redirectUris.join(' ') } });
+    sendJson(res, 201, {
+      ...metadata,
+      client_id: clientId,
+      client_id_issued_at: Math.floor(Date.now() / 1000),
+      token_endpoint_auth_method: 'none',
+    });
+    return true;
+  }
+
+  if (url.pathname === '/authorize' && req.method === 'GET') {
+    const params = Object.fromEntries(url.searchParams);
+    state.log.push({ endpoint: 'authorize', params });
+    const client = state.clients.get(params.client_id ?? '');
+    const redirectUri = params.redirect_uri;
+    // Never redirect to an unregistered URI: answer the "browser" directly
+    if (!client || !redirectUri || !client.redirectUris.includes(redirectUri)) {
+      sendJson(res, 400, { error: 'invalid_request', error_description: 'unknown client' });
+      return true;
+    }
+    const target = new URL(redirectUri);
+    if (params.state !== undefined) {
+      target.searchParams.set('state', params.state);
+    }
+    target.searchParams.set('iss', origin);
+    if (
+      params.response_type !== 'code' ||
+      !params.code_challenge ||
+      params.code_challenge_method !== 'S256'
+    ) {
+      target.searchParams.set('error', 'invalid_request');
+      target.searchParams.set('error_description', 'PKCE with S256 is required');
+    } else if (state.authorizeMode === 'deny') {
+      target.searchParams.set('error', 'access_denied');
+      target.searchParams.set('error_description', 'The user denied the request');
+    } else {
+      const code = `code-${randomUUID()}`;
+      state.codes.set(code, {
+        clientId: params.client_id as string,
+        redirectUri,
+        challenge: params.code_challenge,
+        ...(params.scope ? { scope: params.scope } : {}),
+        ...(params.resource ? { resource: params.resource } : {}),
+      });
+      target.searchParams.set('code', code);
+    }
+    res.writeHead(302, { Location: target.toString() });
+    res.end();
+    return true;
+  }
+
+  if (url.pathname === '/token' && req.method === 'POST') {
+    const params = Object.fromEntries(new URLSearchParams(await readBody(req)));
+    // Record which parameters arrived, never the secrets themselves
+    state.log.push({
+      endpoint: 'token',
+      params: Object.fromEntries(
+        Object.entries(params).map(([key, value]) => [
+          key,
+          ['code', 'code_verifier', 'refresh_token'].includes(key) ? 'present' : value,
+        ])
+      ),
+    });
+
+    if (params.grant_type === 'authorization_code') {
+      const grant = state.codes.get(params.code ?? '');
+      state.codes.delete(params.code ?? ''); // single use
+      const challenge = createHash('sha256')
+        .update(params.code_verifier ?? '')
+        .digest('base64url');
+      if (
+        !grant ||
+        grant.clientId !== params.client_id ||
+        grant.redirectUri !== params.redirect_uri ||
+        grant.challenge !== challenge
+      ) {
+        sendJson(res, 400, { error: 'invalid_grant' });
+        return true;
+      }
+      sendJson(res, 200, issueTokens(grant.clientId, grant.scope));
+      return true;
+    }
+
+    if (params.grant_type === 'refresh_token') {
+      const grant = state.refreshTokens.get(params.refresh_token ?? '');
+      if (!grant || grant.clientId !== params.client_id) {
+        sendJson(res, 400, { error: 'invalid_grant' });
+        return true;
+      }
+      // Rotation: the presented refresh token stops working
+      state.refreshTokens.delete(params.refresh_token as string);
+      sendJson(res, 200, issueTokens(grant.clientId, grant.scope));
+      return true;
+    }
+
+    sendJson(res, 400, { error: 'unsupported_grant_type' });
+    return true;
+  }
+
+  // Test hooks: read the request record, change behaviour
+  if (url.pathname === '/oauth-test/log') {
+    sendJson(res, 200, state.log);
+    return true;
+  }
+  if (url.pathname === '/oauth-test/config') {
+    const ttl = url.searchParams.get('accessTokenTtlSecs');
+    if (ttl !== null) {
+      state.accessTokenTtlSecs = Number(ttl);
+    }
+    const mode = url.searchParams.get('authorize');
+    if (mode === 'approve' || mode === 'deny') {
+      state.authorizeMode = mode;
+    }
+    if (url.searchParams.has('clearLog')) {
+      state.log.length = 0;
+    }
+    sendJson(res, 200, {
+      accessTokenTtlSecs: state.accessTokenTtlSecs,
+      authorize: state.authorizeMode,
+    });
+    return true;
+  }
+  if (url.pathname === '/health' || url.pathname.startsWith('/control/')) {
+    return false;
+  }
+
+  // Everything else is the protected resource
+  const authz = req.headers.authorization;
+  const token = authz?.startsWith('Bearer ') ? authz.slice('Bearer '.length) : undefined;
+  const expiresAtMillis = token ? state.accessTokens.get(token) : undefined;
+  if (expiresAtMillis === undefined || expiresAtMillis <= Date.now()) {
+    res.writeHead(401, {
+      'Content-Type': 'application/json',
+      'WWW-Authenticate':
+        `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"` +
+        (token ? ', error="invalid_token"' : ''),
+    });
+    res.end(JSON.stringify({ error: token ? 'invalid_token' : 'Unauthorized' }));
+    return true;
+  }
+  return false;
 }

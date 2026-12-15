@@ -320,8 +320,13 @@ test/
 │       ├── sessions/       # Session management tests
 │       │   ├── lifecycle.test.sh
 │       │   └── failover.test.sh
-│       └── stdio/          # Stdio transport tests
-│           └── filesystem.test.sh
+│       ├── stdio/          # Stdio transport tests
+│       │   └── filesystem.test.sh
+│       ├── auth/           # OAuth: mock interactive login flow, real mcp.apify.com (needs profiles)
+│       │   ├── oauth-flow.test.sh
+│       │   └── oauth-remote.test.sh
+│       └── upgrade/        # In-place upgrade from the last published release
+│           └── from-release.test.sh
 └── runs/                   # Test run artifacts (auto-cleaned on success)
 ```
 
@@ -353,3 +358,6 @@ test/runs/<run-id>/
 - `TEST_TMP` - Temp directory for test artifacts
 - `TEST_SERVER_URL` - URL of test MCP server (when started)
 - `TEST_SERVER_PORT` - Port for test server (0 = random)
+- `OAUTH_AUTH_CODE` - Test server option (with `WITH_OAUTH=true`): act as an authorization server for the interactive login flow
+- `E2E_UPGRADE_FROM` - Release the `upgrade/` suite upgrades from (npm version or dist-tag, default `latest`)
+- `E2E_UPGRADE_REQUIRED` - Set to `1` to fail instead of skip when that release cannot be installed (default when `CI` is set)

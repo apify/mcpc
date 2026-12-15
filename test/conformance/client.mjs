@@ -29,7 +29,7 @@
 // `test/conformance/README.md`.
 
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
@@ -67,9 +67,12 @@ const sessionName = `conformance-${process.pid}`;
 const sessionArg = `@${sessionName}`;
 const env = { ...process.env, MCPC_HOME_DIR: homeDir, MCPC_JSON: '1' };
 
-function runMcpc(args, { timeoutMs, allowTimeout = false, expectExitCode = 0 } = {}) {
+function runMcpc(
+    args,
+    { timeoutMs, allowTimeout = false, expectExitCode = 0, stdin = 'inherit' } = {}
+) {
     return new Promise((res, rej) => {
-        const child = spawn(mcpcBin, args, { env, stdio: 'inherit' });
+        const child = spawn(mcpcBin, args, { env, stdio: [stdin, 'inherit', 'inherit'] });
         let timedOut = false;
         const timer = timeoutMs
             ? setTimeout(() => {
@@ -134,6 +137,40 @@ function requireContext(field) {
 // rather than just having survived the token exchange.
 async function runClientCredentialsLogin(loginFlags) {
     await runMcpc(['login', serverUrl, '--grant', 'client-credentials', ...loginFlags]);
+    await runMcpc(['connect', serverUrl, sessionArg]);
+    await runMcpc([sessionArg, 'tools-list']);
+    await runMcpc([sessionArg, 'ping']);
+}
+
+/**
+ * Put a stand-in for the platform's browser launcher first on PATH. `mcpc login` starts
+ * it with the authorization URL exactly as it starts a real browser; the stand-in follows
+ * the redirects to mcpc's loopback callback, which is all a consenting user's browser does.
+ * (Windows launches the browser through rundll32, which a script cannot replace.)
+ */
+async function installFakeBrowser() {
+    const binDir = join(homeDir, 'bin');
+    await mkdir(binDir, { recursive: true });
+    const script =
+        '#!/usr/bin/env node\n' +
+        "const url = process.argv[process.argv.length - 1];\n" +
+        "const response = await fetch(url, { redirect: 'follow' });\n" +
+        'await response.arrayBuffer();\n';
+    for (const name of ['xdg-open', 'open']) {
+        const file = join(binDir, `${name}`);
+        await writeFile(file, script);
+        await chmod(file, 0o755);
+    }
+    env.PATH = `${binDir}:${env.PATH}`;
+}
+
+/**
+ * Interactive authorization-code login through the stand-in browser, then one
+ * authenticated session. stdin is detached so mcpc skips its "Press Enter" prompt.
+ */
+async function runBrowserLogin(loginFlags = []) {
+    await installFakeBrowser();
+    await runMcpc(['login', serverUrl, ...loginFlags], { stdin: 'ignore', timeoutMs: 60000 });
     await runMcpc(['connect', serverUrl, sessionArg]);
     await runMcpc([sessionArg, 'tools-list']);
     await runMcpc([sessionArg, 'ping']);
@@ -237,6 +274,45 @@ async function main() {
             await runClientCredentialsLogin(flags);
             return;
         }
+
+        // Interactive authorization-code scenarios: `mcpc login` runs unchanged, a
+        // stand-in for the browser launcher completes the redirect (see
+        // installFakeBrowser). What differs between them is only what the conformance
+        // server advertises and checks.
+        case 'auth/metadata-default':
+        case 'auth/metadata-var1':
+        case 'auth/metadata-var2':
+        case 'auth/scope-from-scopes-supported':
+        case 'auth/scope-omitted-when-undefined':
+        case 'auth/token-endpoint-auth-basic':
+        case 'auth/token-endpoint-auth-post':
+        case 'auth/token-endpoint-auth-none':
+        case 'auth/2025-03-26-oauth-endpoint-fallback':
+        case 'auth/offline-access-scope':
+        case 'auth/offline-access-not-supported':
+            await runBrowserLogin();
+            return;
+
+        case 'auth/pre-registration':
+            // No dynamic registration: the client the scenario registered up front
+            await runBrowserLogin([
+                '--client-id',
+                requireContext('client_id'),
+                '--client-secret',
+                requireContext('client_secret'),
+            ]);
+            return;
+
+        case 'auth/resource-mismatch':
+            // The protected resource metadata names another server: mcpc must refuse
+            // to authorize (authentication error) instead of requesting a token for it.
+            await installFakeBrowser();
+            await runMcpc(['login', serverUrl], {
+                stdin: 'ignore',
+                timeoutMs: 60000,
+                expectExitCode: 4,
+            });
+            return;
 
         default:
             console.error(`Scenario not implemented by mcpc conformance adapter: ${scenario}`);
