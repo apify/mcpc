@@ -20,7 +20,7 @@ import { AuthError } from '../errors.js';
 import { proxyFetch } from '../proxy.js';
 import { createLogger } from '../logger.js';
 import { describeAuthError } from './client-credentials.js';
-import type { OAuthTokenResponse } from './oauth-utils.js';
+import { assertSecureTokenEndpoint, type OAuthTokenResponse } from './oauth-utils.js';
 
 const logger = createLogger('id-jag');
 
@@ -68,6 +68,7 @@ export async function refreshIdpIdToken(info: IdJagCredentials): Promise<IdJagCr
   if (!info.idpRefreshToken) {
     throw new AuthError('No IdP refresh token available to renew the enterprise SSO ID token');
   }
+  assertSecureTokenEndpoint(info.idpTokenEndpoint);
   logger.debug(`Refreshing IdP ID token at: ${info.idpTokenEndpoint}`);
 
   const params = new URLSearchParams({
