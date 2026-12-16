@@ -31,7 +31,7 @@ import {
 import type { McpClient } from '../core/mcp-client.js';
 import type { ServerCapabilities } from '../lib/types.js';
 import { createLogger } from '../lib/logger.js';
-import { formatHostPort } from '../lib/utils.js';
+import { formatHostPort, timingSafeStringEqual } from '../lib/utils.js';
 
 const logger = createLogger('proxy-server');
 
@@ -185,7 +185,8 @@ export class ProxyServer {
       }
 
       const providedToken = authHeader.slice(7); // Remove 'Bearer ' prefix
-      if (providedToken !== bearerToken) {
+      // Constant-time: the proxy may be bound to a non-loopback interface.
+      if (!timingSafeStringEqual(providedToken, bearerToken)) {
         logger.debug('Invalid bearer token');
         res.writeHead(403, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Forbidden: Invalid bearer token' }));

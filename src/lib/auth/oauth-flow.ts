@@ -8,10 +8,9 @@ import { createServer, type Server, type IncomingMessage, type ServerResponse } 
 import type { Socket } from 'net';
 import { URL } from 'url';
 import { createInterface } from 'readline';
-import { timingSafeEqual } from 'crypto';
 import { auth as sdkAuth, OAuthError as SdkOAuthError } from '@modelcontextprotocol/client';
 import { OAuthProvider, type OAuthProviderOptions } from './oauth-provider.js';
-import { getServerHost } from '../utils.js';
+import { getServerHost, timingSafeStringEqual } from '../utils.js';
 import { AuthError, ClientError } from '../errors.js';
 import { createLogger } from '../logger.js';
 import { describeAuthError } from './client-credentials.js';
@@ -341,7 +340,11 @@ export function startCallbackServer(
       // Discard callbacks that do not belong to this login (OAuth 2.1 §7.15,
       // MCP security best practices). Checked before `error` on purpose: an
       // attacker-sent `?error=` must not abort the login either.
-      if (expectedState === undefined || state === undefined || !safeEqual(state, expectedState)) {
+      if (
+        expectedState === undefined ||
+        state === undefined ||
+        !timingSafeStringEqual(state, expectedState)
+      ) {
         logger.warn(
           `Ignored OAuth callback with ${state === undefined ? 'no' : 'a mismatched'} state parameter`
         );
@@ -434,17 +437,6 @@ export function startCallbackServer(
   };
 
   return { server, codePromise, destroyConnections, expectState };
-}
-
-/**
- * Constant-time string comparison for the OAuth `state` echo. The state is
- * random and single-use, so timing hardly matters, but the comparison is
- * cheap and removes the question.
- */
-function safeEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  return bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
 }
 
 /**
@@ -580,7 +572,7 @@ export function extractCodeFromUrl(callbackUrl: string, expectedState: string): 
     const state = url.searchParams.get('state') || undefined;
     const iss = url.searchParams.get('iss') || undefined;
 
-    if (state === undefined || !safeEqual(state, expectedState)) {
+    if (state === undefined || !timingSafeStringEqual(state, expectedState)) {
       throw new ClientError(
         'The pasted URL does not belong to this login (missing or mismatched state parameter). ' +
           'Paste the callback URL the browser reached from the authorization URL shown above.'

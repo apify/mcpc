@@ -123,3 +123,43 @@ describe.skipIf(onWindows)('ProxyServer Host/Origin validation', () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe.skipIf(onWindows)('ProxyServer bearer token', () => {
+  let proxy: ProxyServer;
+  let port: number;
+
+  beforeAll(async () => {
+    port = await freePort();
+    proxy = new ProxyServer({
+      host: '127.0.0.1',
+      port,
+      client: stubClient,
+      sessionName: '@test',
+      version: '0.0.0-test',
+      bearerToken: 'correct-token',
+    });
+    await proxy.start();
+  });
+
+  afterAll(async () => {
+    await proxy.stop();
+  });
+
+  const get = (authorization?: string): Promise<{ status: number; body: string }> =>
+    request({ port, path: '/', headers: authorization ? { authorization } : {} });
+
+  it('rejects a request without a bearer token', async () => {
+    expect((await get()).status).toBe(401);
+  });
+
+  it('rejects a wrong token, including a prefix or an extension of the right one', async () => {
+    expect((await get('Bearer wrong-token-1')).status).toBe(403);
+    expect((await get('Bearer correct-toke')).status).toBe(403);
+    expect((await get('Bearer correct-token-and-more')).status).toBe(403);
+  });
+
+  it('lets the right token through to the MCP handler', async () => {
+    // No MCP-Session-Id on a GET: 400 from the MCP handler, past the token check.
+    expect((await get('Bearer correct-token')).status).toBe(400);
+  });
+});

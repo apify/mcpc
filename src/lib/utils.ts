@@ -3,7 +3,7 @@
  * Provides path handling, validation, and common helpers
  */
 
-import { createHash } from 'crypto';
+import { createHash, timingSafeEqual } from 'crypto';
 import { execFileSync } from 'child_process';
 import { homedir, tmpdir } from 'os';
 import { join, resolve, isAbsolute } from 'path';
@@ -852,3 +852,14 @@ export function isValidMcpSessionId(id: string): boolean {
  * for another bridge flag.
  */
 export const MCP_SESSION_ID_ARG_PREFIX = '--mcp-session-id=';
+
+/**
+ * Compare two secrets without leaking, through the time the comparison takes,
+ * how much of one matches the other. Both sides are hashed first, so the
+ * inputs may differ in length and the length is not revealed either.
+ */
+export function timingSafeStringEqual(a: string, b: string): boolean {
+  const digestA = createHash('sha256').update(a, 'utf8').digest();
+  const digestB = createHash('sha256').update(b, 'utf8').digest();
+  return timingSafeEqual(digestA, digestB);
+}

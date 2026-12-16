@@ -387,12 +387,13 @@ function parseOAuthErrorCode(body: string): string | undefined {
 }
 
 /**
- * Reject a plaintext token endpoint. The refresh token and, for a confidential
- * client, the client secret travel in this request body, so the transport must be
- * encrypted — the MCP SDK asserts the same thing at login
+ * Reject a plaintext token endpoint. Call it before every token request mcpc
+ * issues itself: a refresh token, an authorization code and, for a confidential
+ * client, the client secret travel in that request, so the transport must be
+ * encrypted — the MCP SDK asserts the same thing for the requests it issues
  * (`assertSecureTokenEndpoint`). Loopback stays allowed for local development.
  */
-function assertSecureTokenEndpoint(tokenEndpoint: string): void {
+export function assertSecureTokenEndpoint(tokenEndpoint: string): void {
   const { protocol, hostname } = new URL(tokenEndpoint);
   if (protocol === 'https:') return;
   if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]') return;

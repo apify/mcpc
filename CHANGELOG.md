@@ -36,6 +36,8 @@ Security hardening for sessions, stdio servers, OAuth and x402, a per-session x4
 - `resources-subscribe` and `resources-read -o` write through a temporary file with an unguessable name that must not already exist, so a symlink planted in a shared target directory cannot redirect the server's content.
 - `connect --profile` with a lowercase `authorization` header is now refused like `Authorization`, instead of attaching both credentials. Header names are also compared case-insensitively when matching an existing session.
 - `mcpc login` now verifies the OAuth `state` parameter: a callback on the local redirect port that does not echo the value this login sent is ignored, so another page open in the browser can neither abort the login nor slip its own authorization code into the profile. A pasted callback URL is checked the same way. The existing client registration is also kept until the new login has succeeded, so cancelling a `login` no longer breaks token refresh for the profile it was replacing.
+- `login --grant id-jag` now refuses an enterprise IdP whose token endpoint is not HTTPS (loopback excepted), at login and when renewing the SSO session, and rejects an ID token that does not echo the login's `nonce`. Before, the IdP client secret and refresh token could be sent over plain HTTP, and a missing `nonce` was accepted.
+- `connect --proxy-bearer-token` is now compared in constant time.
 
 ### Fixed
 
