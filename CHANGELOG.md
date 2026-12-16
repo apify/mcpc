@@ -13,6 +13,8 @@ Security hardening for sessions, stdio servers, OAuth and x402, a per-session x4
 
 ### Added
 
+- Step-up authorization ([MCP spec](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#step-up-authorization-flow)): a command the server answers with `403 insufficient_scope` now fails with exit code 4, names the missing scope and prints the exact `mcpc login <server> --scope "<current scopes plus the missing one>"` to run, instead of a generic "Insufficient scope" server error. The session stays usable for everything else.
+- `login` without `--scope` now asks the server which scopes it wants (the `scope` of its 401 `WWW-Authenticate` challenge, which the spec puts ahead of `scopes_supported`) and adds the scopes the profile already holds, so a re-login never drops a permission. `--scope` still requests exactly what you pass.
 - New `connect --x402-budget <usd>` sets the most an x402 session may pay in total (`$10` when omitted). `mcpc` shows how much of it each session has used.
 
 ### Changed
