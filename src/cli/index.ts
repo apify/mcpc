@@ -866,7 +866,7 @@ ${chalk.bold('Resources:')}
   all         Remove all of the above
 
   Without arguments, performs safe cleanup of stale data only.
-${jsonHelp('`{ crashedBridges, expiredSessions, orphanedBridgeLogs, sessions, profiles, logs }`')}`
+${jsonHelp('`{ crashedBridges, expiredSessions, orphanedBridgeLogs, orphanedSockets, sessions, profiles, logs, affectedSessions? }`')}`
     )
     .action(async (resources: string[], _opts, command) => {
       const globalOpts = getOptionsFromCommand(command);
@@ -920,7 +920,7 @@ ${chalk.bold('Examples:')}
 
 ${chalk.bold('Exit codes:')}
   0 = matches found, 1 = no matches (grep convention)
-${jsonHelp('`[{ sessionName, tools?: Tool[], resources?: Resource[], prompts?: Prompt[], instructions?: string[] }]`')}`
+${jsonHelp('`{ sessions: [{ name, status, error?: string, instructions?: string | false, tools?: Tool[], resources?: Resource[], prompts?: Prompt[] }], totalMatches: { tools, resources, prompts, truncated? } }`')}`
     )
     .action(async (pattern, opts, command) => {
       if (!pattern) {
@@ -1115,7 +1115,7 @@ ${chalk.bold('Examples:')}
 
 ${chalk.bold('Exit codes:')}
   0 = matches found, 1 = no matches (grep convention)
-${jsonHelp('`{ tools?: Tool[], resources?: Resource[], prompts?: Prompt[], instructions?: string[] }`')}`
+${jsonHelp('`{ sessions: [{ name, status, error?: string, instructions?: string | false, tools?: Tool[], resources?: Resource[], prompts?: Prompt[] }], totalMatches: { tools, resources, prompts, truncated? } }`')}`
     )
     .action(async (pattern, opts, command) => {
       const globalOpts = getOptionsFromCommand(command);
