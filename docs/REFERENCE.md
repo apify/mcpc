@@ -328,7 +328,7 @@ Resources:
   Without arguments, performs safe cleanup of stale data only.
 
 JSON output (--json):
-  `{ crashedBridges, expiredSessions, orphanedBridgeLogs, sessions, profiles, logs }`
+  `{ crashedBridges, expiredSessions, orphanedBridgeLogs, orphanedSockets, sessions, profiles, logs, affectedSessions? }`
 ```
 
 ## `mcpc grep`
@@ -365,7 +365,7 @@ Exit codes:
   0 = matches found, 1 = no matches (grep convention)
 
 JSON output (--json):
-  `[{ sessionName, tools?: Tool[], resources?: Resource[], prompts?: Prompt[], instructions?: string[] }]`
+  `{ sessions: [{ name, status, error?: string, instructions?: string | false, tools?: Tool[], resources?: Resource[], prompts?: Prompt[] }], totalMatches: { tools, resources, prompts, truncated? } }`
 ```
 
 ## `mcpc x402`
@@ -596,7 +596,7 @@ Exit codes:
   0 = matches found, 1 = no matches (grep convention)
 
 JSON output (--json):
-  `{ tools?: Tool[], resources?: Resource[], prompts?: Prompt[], instructions?: string[] }`
+  `{ sessions: [{ name, status, error?: string, instructions?: string | false, tools?: Tool[], resources?: Resource[], prompts?: Prompt[] }], totalMatches: { tools, resources, prompts, truncated? } }`
 ```
 
 ### `mcpc @<session> tools-list`
