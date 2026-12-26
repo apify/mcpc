@@ -9,6 +9,8 @@ Each version opens with a one-line summary, which also opens its GitHub release.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-26
+
 Security hardening for sessions, stdio servers, OAuth and x402, a per-session x402 spending budget, and many reliability fixes.
 
 ### Added
@@ -542,7 +544,8 @@ MCP Skills extension, directory resources, OAuth sessions that survive token exp
 - Interactive shell mode
 - JSON output mode for scripting
 
-[Unreleased]: https://github.com/apify/mcpc/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/apify/mcpc/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/apify/mcpc/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/apify/mcpc/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/apify/mcpc/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/apify/mcpc/compare/v0.5.0...v0.6.0
