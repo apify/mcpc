@@ -17,7 +17,7 @@ Security hardening for sessions, stdio servers, OAuth and x402, a per-session x4
 
 ### Changed
 
-- Updated to MCP TypeScript SDK 2.5.0.
+- Updated to MCP TypeScript SDK 2.6.0.
 - Upgrading from 0.8 needs up to three one-time steps, each explained under Security below: run `mcpc @session restart` for every stdio session from the directory its server should run in; on Linux without a Secret Service, log in again and reconnect sessions created with `--header` or a stdio `env`; and run `mcpc login <server>` again for OAuth profiles created by 0.6.0 or earlier.
 
 ### Security

@@ -1301,14 +1301,15 @@ export class McpClient implements IMcpClient {
   // cooperative acknowledgement, and there is no listing — a client follows the tasks it
   // created (the bridge keeps that record for `tasks-list`).
   //
-  // The v2 SDK (2.5.0) has a client API for neither: it kept the 2025 wire schemas as
-  // importable vocabulary, and of the extension it knows just enough to let `tasks/get`
+  // The v2 SDK (2.6.0) has no client API for the former, and only an experimental one for
+  // the latter (`client/ext/tasks`), which mcpc does not use yet. It kept the 2025 wire
+  // schemas as importable vocabulary, and without that extension it knows just enough to let `tasks/get`
   // and `tasks/cancel` through its outbound era gate (when issued with an explicit result
   // schema) and to set the `Mcp-Name` routing header on them. So every task request goes
   // through `client.request()` — legacy ones with the SDK's own 2025 schemas, extension
   // ones with `tasks-schema.ts` — and the one thing the SDK still rejects, a `tools/call`
   // answered with `resultType: "task"`, is caught before it decodes it
-  // (`tasks-result-shim.ts` explains how). Adopting the SDK's extension API once it ships
+  // (`tasks-result-shim.ts` explains how). Adopting the SDK's extension API
   // is a change to this section and that shim only.
   //
   // mcpc never answers a task's `inputRequests` (`tasks/update`): it never prompts and

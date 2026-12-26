@@ -150,27 +150,19 @@ try {
         `127.0.0.1:${proxyPort}`,
       ]);
       await waitHealthy(`http://127.0.0.1:${proxyPort}/health`);
-      const version = process.env.CONFORMANCE_PACKAGE_VERSION;
-      if (version && !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
-        throw new Error('CONFORMANCE_PACKAGE_VERSION must be a version number');
-      }
-      const pkg = '@modelcontextprotocol/conformance' + (version ? `@${version}` : '');
-      // On Windows `npx` is a .cmd shim, which Node refuses to spawn without a
-      // shell (EINVAL). Every argument is local, so the shell adds no risk.
-      await run(
-        'npx',
-        [
-          '-y',
-          pkg,
-          'server',
-          '--url',
-          `http://127.0.0.1:${proxyPort}/mcp`,
-          '--scenario',
-          'dns-rebinding-protection',
-          ...process.argv.slice(2),
-        ],
-        { shell: process.platform === 'win32' }
-      );
+      // The proxy serves 2025-11-25 to its clients. Without --spec-version the
+      // suite probes with the latest revision, which the proxy does not speak.
+      await run(process.execPath, [
+        join(root, 'node_modules/@modelcontextprotocol/conformance/dist/index.js'),
+        'server',
+        '--url',
+        `http://127.0.0.1:${proxyPort}/mcp`,
+        '--scenario',
+        'dns-rebinding-protection',
+        '--spec-version',
+        '2025-11-25',
+        ...process.argv.slice(2),
+      ]);
       break;
     } catch (error) {
       if (

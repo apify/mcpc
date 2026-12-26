@@ -112,7 +112,7 @@ jobs:
         # timeout is not enough for scenarios that exercise many commands, so
         # bump it to 3 minutes.
         run: |
-          CMD=(npx -y @modelcontextprotocol/conformance client
+          CMD=(pnpm exec conformance client
             --command "node test/conformance/client.mjs"
             --scenario "${SCENARIO}"
             --timeout 180000
