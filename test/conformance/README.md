@@ -10,14 +10,14 @@ Run one scenario locally:
 
 ```bash
 pnpm run build
-npx -y @modelcontextprotocol/conformance client \
+pnpm exec conformance client \
   --command "node test/conformance/client.mjs" \
   --scenario auth/client-credentials-basic \
   --timeout 180000
 ```
 
 List everything the framework offers with
-`npx -y @modelcontextprotocol/conformance list --client`.
+`pnpm exec conformance list --client`.
 
 In CI the scenarios run via `.github/workflows/conformance.yml`, which the
 release workflow depends on — a conformance regression blocks a release.
@@ -34,7 +34,9 @@ PR — the same rule that applies to `test/e2e`. Two failure modes to avoid:
 - A new feature ships with a scenario already available upstream and nobody
   wires it up.
 
-When upgrading the conformance package, re-run `list --client` and check for
+The conformance package is pinned in `package.json`, so a new upstream version
+cannot break a release on its own. When upgrading it, run every scenario (CI on
+pull requests does not run them), then re-run `list --client` and check for
 newly added scenarios.
 
 ## Covered
@@ -118,4 +120,4 @@ node test/conformance/server.mjs
 
 The runner starts the existing local e2e server, connects an isolated named session, and binds its proxy to `127.0.0.1`. The reference `dns-rebinding-protection` scenario checks rejection of invalid Host/Origin headers and acceptance of valid localhost requests. Readiness and commands are bounded; session and server cleanup run on success, failure and interruption. No remote MCP service or credentials are required.
 
-The server lane runs by default in the reusable conformance workflow, so it also gates releases. Like the existing client lane it resolves the conformance package through `npx -y`; set `CONFORMANCE_PACKAGE_VERSION` to a published version for a pinned local run. Remaining server scenarios need fixtures and are not covered yet.
+The server lane runs by default in the reusable conformance workflow, so it also gates releases. It passes `--spec-version 2025-11-25`, the only revision the proxy serves; without it the suite tests the latest one. Remaining server scenarios need fixtures and are not covered yet.
