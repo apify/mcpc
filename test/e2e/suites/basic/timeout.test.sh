@@ -56,6 +56,20 @@ assert_success
 test_pass
 
 # =============================================================================
+# Test: --timeout applies only to the command it was given to
+# =============================================================================
+
+test_case "--timeout does not apply to a command running next to it"
+$MCPC "$SESSION2" tools-call slow ms:=10000 --timeout 3 >/dev/null 2>&1 &
+short_pid=$!
+sleep 1 # let it reach the server first
+run_mcpc "$SESSION2" tools-call slow ms:=4000
+wait "$short_pid" || true
+assert_success
+assert_contains "$STDOUT" "Waited 4000ms"
+test_pass
+
+# =============================================================================
 # Test: --timeout with --json outputs valid JSON error
 # =============================================================================
 

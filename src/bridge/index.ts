@@ -15,6 +15,7 @@ import {
   buildClientCapabilities,
   tasksUnsupportedByServerMessage,
   isUnknownTaskError,
+  runWithRequestTimeout,
 } from '../core/index.js';
 import type { McpClient } from '../core/index.js';
 import type {
@@ -1373,7 +1374,13 @@ class BridgeProcess {
       // Handle different message types
       switch (message.type) {
         case 'request':
-          await this.handleMcpRequest(socket, message);
+          if (message.timeoutSecs === undefined) {
+            await this.handleMcpRequest(socket, message);
+          } else {
+            await runWithRequestTimeout(message.timeoutSecs * 1000, () =>
+              this.handleMcpRequest(socket, message)
+            );
+          }
           break;
 
         case 'shutdown':
@@ -1548,14 +1555,6 @@ class BridgeProcess {
     }
 
     try {
-      // Apply per-request timeout if provided (from CLI --timeout flag, in seconds →
-      // milliseconds). The client reads the value synchronously when the routed method
-      // is entered, and the finally below restores the baseline, so a one-off --timeout
-      // never leaks into concurrent or later requests.
-      if (message.timeoutSecs !== undefined) {
-        this.client.setRequestTimeout(message.timeoutSecs * 1000);
-      }
-
       let result: unknown;
 
       // Route to appropriate client method
@@ -1898,10 +1897,6 @@ class BridgeProcess {
       await this.handlePossibleExpiration(error as Error);
 
       this.sendError(socket, error as Error, message.id);
-    } finally {
-      if (message.timeoutSecs !== undefined) {
-        this.client?.resetRequestTimeout();
-      }
     }
   }
 

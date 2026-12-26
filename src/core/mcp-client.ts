@@ -68,6 +68,7 @@ import {
   SERVER_INFO_META_KEY,
   SUPPORTED_PROTOCOL_VERSIONS,
 } from './protocol.js';
+import { getScopedRequestTimeout } from './request-timeout.js';
 import {
   SKILLS_EXTENSION_KEY,
   TASKS_EXTENSION_KEY,
@@ -222,7 +223,7 @@ interface TransportWithTermination extends Transport {
  * Pinned explicitly instead of relying on the MCP SDK's built-in default, so the
  * documented `--timeout` default (shown as "default: 60" in the CLI help) stays
  * accurate even if the SDK changes its own default. A config-file `timeout` or
- * the `--timeout` flag overrides it (via the constructor / setRequestTimeout()).
+ * the `--timeout` flag overrides it (via the constructor / runWithRequestTimeout()).
  */
 const DEFAULT_REQUEST_TIMEOUT_MILLIS = 60_000;
 
@@ -335,9 +336,7 @@ export class McpClient implements IMcpClient {
   private mcpSessionId?: string;
   private transport?: TransportWithTermination;
   private hasConnected = false;
-  private requestTimeoutMillis: number = DEFAULT_REQUEST_TIMEOUT_MILLIS;
-  /** Baseline timeout from the constructor — what resetRequestTimeout() restores. */
-  private readonly configuredRequestTimeoutMillis: number;
+  private readonly requestTimeoutMillis: number;
   private cachedTools: Tool[] | null = null;
   private cachedToolsExpiresAt: number | null = null;
   private isClosing = false;
@@ -360,10 +359,7 @@ export class McpClient implements IMcpClient {
 
   constructor(clientInfo: Implementation, options: McpClientOptions = {}) {
     this.logger = options.logger || createNoOpLogger();
-    if (options.requestTimeoutMillis !== undefined) {
-      this.requestTimeoutMillis = options.requestTimeoutMillis;
-    }
-    this.configuredRequestTimeoutMillis = this.requestTimeoutMillis;
+    this.requestTimeoutMillis = options.requestTimeoutMillis ?? DEFAULT_REQUEST_TIMEOUT_MILLIS;
     this.autoNegotiates = options.protocolVersion === undefined;
 
     this.client = new TasksAwareClient(this.tasksShim, clientInfo, {
@@ -390,29 +386,12 @@ export class McpClient implements IMcpClient {
   }
 
   /**
-   * Override request timeout for subsequent requests (in milliseconds)
-   * Used by bridge to apply per-request timeout from CLI --timeout flag
-   */
-  setRequestTimeout(timeoutMillis: number): void {
-    this.requestTimeoutMillis = timeoutMillis;
-  }
-
-  /**
-   * Restore the request timeout to the constructor-configured baseline.
-   * The bridge calls this after each request that carried an explicit
-   * `--timeout`, so a one-off override never leaks into later requests.
-   */
-  resetRequestTimeout(): void {
-    this.requestTimeoutMillis = this.configuredRequestTimeoutMillis;
-  }
-
-  /**
    * Request options applied to every SDK call. Always carries an explicit
    * timeout (DEFAULT_REQUEST_TIMEOUT_MILLIS unless overridden) so requests never
    * fall back to the SDK's own default.
    */
   private getRequestOptions(): { timeout: number } {
-    return { timeout: this.requestTimeoutMillis };
+    return { timeout: getScopedRequestTimeout() ?? this.requestTimeoutMillis };
   }
 
   /**
