@@ -426,6 +426,7 @@ describe('extractCodeFromUrl verifies the state parameter (M1)', () => {
 
 describe('fetchLoginChallenge', () => {
   const serverUrl = 'https://mcp.example.com/mcp';
+  const metadataUrl = 'https://mcp.example.com/meta.json';
 
   afterEach(() => {
     vi.restoreAllMocks();
@@ -440,16 +441,40 @@ describe('fetchLoginChallenge', () => {
     );
   }
 
-  it('returns the metadata URL and the scopes of the 401 response', async () => {
-    respond(
-      401,
-      'Bearer resource_metadata="https://mcp.example.com/meta.json", scope="read write"'
+  /** A 401 that names `metadataUrl`, where `fetchMetadata` answers. */
+  function respondWithMetadata(fetchMetadata: () => Promise<Response>) {
+    return vi.spyOn(proxyModule, 'proxyFetch').mockImplementation((url) =>
+      String(url) === metadataUrl
+        ? fetchMetadata()
+        : Promise.resolve(
+            new Response('{}', {
+              status: 401,
+              headers: {
+                'WWW-Authenticate': `Bearer resource_metadata="${metadataUrl}", scope="read write"`,
+              },
+            })
+          )
     );
+  }
+
+  it('returns the metadata URL and the scopes of the 401 response', async () => {
+    respondWithMetadata(() => Promise.resolve(Response.json({ resource: serverUrl })));
 
     await expect(fetchLoginChallenge(serverUrl)).resolves.toEqual({
-      resourceMetadataUrl: new URL('https://mcp.example.com/meta.json'),
+      resourceMetadataUrl: new URL(metadataUrl),
       scope: 'read write',
     });
+  });
+
+  it.each([
+    ['is missing', () => Promise.resolve(new Response('Not found', { status: 404 }))],
+    ['fails', () => Promise.resolve(new Response('Bad gateway', { status: 502 }))],
+    ['is not metadata', () => Promise.resolve(new Response('<html></html>'))],
+    ['cannot be reached', () => Promise.reject(new TypeError('fetch failed'))],
+  ])('keeps only the scopes when the metadata URL %s', async (_name, fetchMetadata) => {
+    respondWithMetadata(fetchMetadata);
+
+    await expect(fetchLoginChallenge(serverUrl)).resolves.toEqual({ scope: 'read write' });
   });
 
   it('sends a request that opens no session and carries no token', async () => {

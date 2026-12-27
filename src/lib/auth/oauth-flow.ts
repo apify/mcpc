@@ -13,6 +13,7 @@ import {
   auth as sdkAuth,
   CLIENT_CAPABILITIES_META_KEY,
   CLIENT_INFO_META_KEY,
+  discoverOAuthProtectedResourceMetadata,
   extractWWWAuthenticateParams,
   OAuthError as SdkOAuthError,
   PROTOCOL_VERSION_META_KEY,
@@ -37,7 +38,7 @@ const { version: mcpcVersion } = createRequire(import.meta.url)('../../../packag
 
 const logger = createLogger('oauth-flow');
 
-/** Upper bound for the request that asks the server what a login needs. */
+/** Upper bound for each request that asks what a login needs. */
 const CHALLENGE_TIMEOUT_MILLIS = 10_000;
 
 /**
@@ -760,10 +761,30 @@ export async function runInteractiveAuthorization(
 
 /** What the server's 401 response says about logging in. */
 export interface LoginChallenge {
-  /** Where the server publishes its protected resource metadata (RFC 9728 §5.1). */
+  /** Where the server publishes its protected resource metadata (RFC 9728 §5.1), if it can be read there. */
   resourceMetadataUrl?: URL;
   /** The scopes a login needs, space-separated (RFC 6750 §3). */
   scope?: string;
+}
+
+/**
+ * Whether `metadataUrl` serves protected resource metadata. The SDK does not look anywhere else
+ * when it is given a URL, so a broken one, such as an internal URL of a server behind a proxy,
+ * must not hide the well-known locations.
+ */
+async function servesResourceMetadata(serverUrl: string, metadataUrl: URL): Promise<boolean> {
+  try {
+    await discoverOAuthProtectedResourceMetadata(
+      serverUrl,
+      { resourceMetadataUrl: metadataUrl },
+      (url, init) =>
+        proxyFetch(url, { ...init, signal: AbortSignal.timeout(CHALLENGE_TIMEOUT_MILLIS) })
+    );
+    return true;
+  } catch (error) {
+    logger.debug(`Ignoring resource_metadata=${metadataUrl.href}: ${(error as Error).message}`);
+    return false;
+  }
 }
 
 /**
@@ -809,8 +830,11 @@ export async function fetchLoginChallenge(serverUrl: string): Promise<LoginChall
     logger.debug(
       `Login challenge: resource_metadata=${resourceMetadataUrl?.href ?? '(none)'} scope=${scope ?? '(none)'}`
     );
+    const usable =
+      resourceMetadataUrl !== undefined &&
+      (await servesResourceMetadata(serverUrl, resourceMetadataUrl));
     return {
-      ...(resourceMetadataUrl ? { resourceMetadataUrl } : {}),
+      ...(usable ? { resourceMetadataUrl } : {}),
       ...(scope ? { scope } : {}),
     };
   } catch (error) {

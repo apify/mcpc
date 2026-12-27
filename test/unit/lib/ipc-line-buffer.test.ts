@@ -25,6 +25,20 @@ describe('IpcLineBuffer', () => {
     expect(buffer.drainLines()).toEqual(['{"id":2}']);
   });
 
+  it('assembles a large frame from many chunks in linear time', () => {
+    // Rescanning the whole buffer on every chunk took ~13 s for this frame
+    const chunk = Buffer.alloc(64 * 1024, 'x');
+    const buffer = new IpcLineBuffer();
+    const started = performance.now();
+    for (let i = 0; i < 800; i++) {
+      buffer.append(chunk);
+      expect(buffer.drainLines()).toEqual([]);
+    }
+    buffer.append('\n');
+    expect(buffer.drainLines()[0]).toHaveLength(800 * chunk.length);
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
+
   it('reports overflow only for the frame still being assembled', () => {
     const buffer = new IpcLineBuffer();
     const half = 'x'.repeat(MAX_IPC_MESSAGE_CHARS / 2 + 1);

@@ -20,6 +20,8 @@ Each version opens with a one-line summary, which also opens its GitHub release.
 ### Fixed
 
 - `mcpc login` now follows the server's `WWW-Authenticate` challenge: it finds login metadata published at a custom URL, and requests the scopes the server asks for unless `--scope` is given.
+- The MCP proxy (`connect --proxy`) passes on the server's JSON-RPC errors with their own code, message and data. Before, every error reached its clients as code 2, an mcpc exit code.
+- Tool results and other server responses can now be up to 100 MB instead of 10 MB, so large images returned inline are no longer lost.
 - A one-off `--timeout` no longer applies to other commands running on the same session at the same time. Before, a command started while another one with `--timeout 5` was still running also timed out after 5 seconds.
 
 ## [0.9.0] - 2026-12-26
