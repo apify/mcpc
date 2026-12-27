@@ -15,10 +15,22 @@
 source "$(dirname "$0")/../../lib/framework.sh"
 test_init "auth/oauth-flow" --isolated
 
-# Windows opens the browser through rundll32 (a system DLL call), which a script on PATH
-# cannot stand in for.
+# A script on PATH cannot stand in for Windows' rundll32. Node can deny the
+# launch altogether, so we can still exercise the manual paste path there.
 if is_windows; then
-  skip_suite "the browser launcher cannot be replaced on Windows"
+  if [[ "${E2E_RUNTIME:-node}" != node ]]; then
+    skip_suite "the Windows paste tests require Node's permission model"
+  fi
+
+  cd "$PROJECT_ROOT"
+  test_case "login falls back to a pasted callback URL when no browser opens"
+  node --import tsx test/e2e/suites/auth/oauth-paste.ts pasted
+  test_pass
+
+  test_case "pasted URL from another login is rejected"
+  node --import tsx test/e2e/suites/auth/oauth-paste.ts forged
+  test_pass
+  test_done
 fi
 
 start_test_server WITH_OAUTH=true OAUTH_AUTH_CODE=true
