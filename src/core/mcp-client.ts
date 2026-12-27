@@ -7,6 +7,7 @@ import {
   Client as SDKClient,
   INVALID_PARAMS,
   MAX_CACHE_TTL_MS,
+  ProtocolError,
   SdkHttpError,
   type ClientOptions,
 } from '@modelcontextprotocol/client';
@@ -14,6 +15,8 @@ import type {
   Transport,
   McpSubscription,
   ProtocolEra,
+  RequestOptions,
+  StandardSchemaV1,
   SubscriptionFilter,
 } from '@modelcontextprotocol/client';
 import type {
@@ -50,9 +53,17 @@ import {
   isTerminalTaskStatus,
   validateCreatedTask,
 } from './tasks-schema.js';
+import { refusedRequestReason } from './raw-request.js';
 import { CreatedTaskShim } from './tasks-result-shim.js';
 import { createNoOpLogger, type Logger } from '../lib/logger.js';
-import { ClientError, ServerError, NetworkError, isShutdownError } from '../lib/errors.js';
+import {
+  ClientError,
+  ServerError,
+  RpcError,
+  NetworkError,
+  isShutdownError,
+  type JsonRpcErrorObject,
+} from '../lib/errors.js';
 import { fetchAllPages, MAX_PAGINATION_PAGES, sleep } from '../lib/utils.js';
 import {
   isModernProtocolVersion,
@@ -295,13 +306,24 @@ export function isExpectedProbeRejection(error: unknown): error is SdkHttpError 
   return status >= 400 && status < 500 && status !== 401 && status !== 403;
 }
 
+/** Accepts any result: `requestVerbatim` returns what the server sent, not what this passes. */
+const ANY_RESULT_SCHEMA: StandardSchemaV1<unknown, unknown> = {
+  '~standard': { version: 1, vendor: 'mcpc', validate: (value: unknown) => ({ value }) },
+};
+
 /**
- * The SDK client with the tasks-extension shim installed: a `tools/call` a 2026-07-28
- * server answers with a task (`resultType: "task"`) is rewritten before the SDK decodes
- * it — see tasks-result-shim.ts. `_onresponse` is the SDK's documented subclass seam for
- * inbound responses; every response is delegated to the base class, rewritten or not.
+ * The SDK client with two hooks on inbound responses, both applied before the SDK decodes
+ * them. `_onresponse` is the SDK's documented subclass seam for that; every response is
+ * delegated to the base class, rewritten or not.
+ *
+ * - The tasks-extension shim: a `tools/call` a 2026-07-28 server answers with a task
+ *   (`resultType: "task"`) is rewritten — see tasks-result-shim.ts.
+ * - `requestVerbatim()`: the result is taken out exactly as received.
  */
-class TasksAwareClient extends SDKClient {
+class ResponseHookClient extends SDKClient {
+  /** Requests whose result is wanted verbatim, by JSON-RPC message ID. */
+  private readonly verbatim = new Map<number, { answer?: { result: unknown } }>();
+
   constructor(
     private readonly shim: CreatedTaskShim,
     ...args: ConstructorParameters<typeof SDKClient>
@@ -309,7 +331,48 @@ class TasksAwareClient extends SDKClient {
     super(...args);
   }
 
+  /**
+   * Send a request and return its `result` untouched. The SDK would strip `resultType`,
+   * reject result types it does not know and results that break the method's schema, and
+   * try to fulfil `input_required` answers — all of which a caller of the raw protocol
+   * wants to see instead. JSON-RPC errors, timeouts and transport failures are thrown as
+   * for any other request, and the SDK still refuses core methods the negotiated protocol
+   * version does not have.
+   *
+   * `_requestMessageId` is an SDK internal: the ID its next request gets, which `request()`
+   * takes synchronously. mcp-client-request.test.ts drives the real SDK client and fails if
+   * a later version changes that (this then degrades to the SDK's decoded result).
+   */
+  async requestVerbatim(
+    request: { method: string; params?: Record<string, unknown> },
+    options: RequestOptions
+  ): Promise<unknown> {
+    const id = (this as unknown as { _requestMessageId: number })._requestMessageId;
+    const entry: { answer?: { result: unknown } } = {};
+    this.verbatim.set(id, entry);
+    try {
+      return await this.request(request, ANY_RESULT_SCHEMA, options);
+    } catch (error) {
+      if (entry.answer) return entry.answer.result;
+      throw error;
+    } finally {
+      this.verbatim.delete(id);
+    }
+  }
+
   protected override _onresponse(response: JSONRPCResponse): void {
+    const entry = this.verbatim.get(Number(response.id));
+    if (entry && 'result' in response) {
+      entry.answer = { result: response.result };
+      // Settle the SDK's own bookkeeping with an error, the one outcome that skips result
+      // decoding; requestVerbatim() sees the captured answer and discards it.
+      super._onresponse({
+        jsonrpc: '2.0',
+        id: response.id,
+        error: { code: 0, message: 'Result captured verbatim' },
+      });
+      return;
+    }
     super._onresponse(this.shim.rewriteResponse(response));
   }
 }
@@ -330,7 +393,7 @@ interface SdkClientHandshakeState {
  * Implements IMcpClient interface for compatibility with SessionClient
  */
 export class McpClient implements IMcpClient {
-  private client: SDKClient;
+  private client: ResponseHookClient;
   private logger: Logger;
   private negotiatedProtocolVersion?: string;
   private mcpSessionId?: string;
@@ -362,7 +425,7 @@ export class McpClient implements IMcpClient {
     this.requestTimeoutMillis = options.requestTimeoutMillis ?? DEFAULT_REQUEST_TIMEOUT_MILLIS;
     this.autoNegotiates = options.protocolVersion === undefined;
 
-    this.client = new TasksAwareClient(this.tasksShim, clientInfo, {
+    this.client = new ResponseHookClient(this.tasksShim, clientInfo, {
       capabilities: options.capabilities || {},
       // The SDK walks every page itself when a list call carries no cursor; align
       // its cap with mcpc's own instead of its default of 64 pages.
@@ -684,6 +747,68 @@ export class McpClient implements IMcpClient {
         originalError: error,
       });
     }
+  }
+
+  /**
+   * Send any JSON-RPC request and return the server's `result` exactly as received.
+   * Refuses the methods listed in raw-request.ts — the CLI checks first and reports the
+   * same reason; this is the backstop for direct IPC callers.
+   */
+  async request(method: string, params?: Record<string, unknown>): Promise<unknown> {
+    const refusal = refusedRequestReason(method);
+    if (refusal) throw new ClientError(refusal);
+    try {
+      this.logger.debug(`Sending raw request: ${method}`);
+      return await this.client.requestVerbatim(
+        { method, ...(params && { params }) },
+        this.getRequestOptions()
+      );
+    } catch (error) {
+      this.logger.error(`Raw request ${method} failed:`, error);
+      // The method stays out of the message, which the bridge scans for signs of a rejected
+      // login or an expired session: a name like "acme/unauthorized" must not look like one.
+      const rpcError = this.jsonRpcErrorOf(error);
+      if (rpcError) {
+        throw new RpcError(
+          `Request failed: ${rpcError.message} (JSON-RPC error ${rpcError.code})`,
+          rpcError,
+          { originalError: error }
+        );
+      }
+      throw new ServerError(`Request failed: ${(error as Error).message}`, {
+        originalError: error,
+      });
+    }
+  }
+
+  /**
+   * The JSON-RPC error behind a failed request, if the server answered with one.
+   *
+   * 2026-07-28 servers send JSON-RPC errors with a matching HTTP status, notably 404 for an
+   * unknown method, but SDK 2.6.0 decodes the body of a 400 only and reports the rest as
+   * plain HTTP errors. HTTP 401 and 403 stay HTTP errors, since the bridge recognizes a
+   * rejected login by them, and so does everything on older connections, where 404 means
+   * the session has expired.
+   */
+  private jsonRpcErrorOf(error: unknown): JsonRpcErrorObject | undefined {
+    let source: unknown;
+    if (error instanceof ProtocolError) {
+      source = error;
+    } else if (
+      error instanceof SdkHttpError &&
+      this.getProtocolEra() === 'modern' &&
+      error.status !== 401 &&
+      error.status !== 403
+    ) {
+      try {
+        source = (JSON.parse(String(error.data.text)) as { error?: unknown }).error;
+      } catch {
+        return undefined; // not a JSON body
+      }
+    }
+    const { code, message, data } = (source ?? {}) as Partial<JsonRpcErrorObject>;
+    if (typeof code !== 'number' || typeof message !== 'string') return undefined;
+    return { code, message, ...(data !== undefined && { data }) };
   }
 
   /**

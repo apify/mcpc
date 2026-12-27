@@ -19,7 +19,14 @@ import { connect, type Socket } from 'net';
 import { EventEmitter } from 'events';
 import type { IpcMessage, TaskUpdate, X402WalletCredentials } from './types.js';
 import { createLogger } from './logger.js';
-import { NetworkError, ClientError, ServerError, AuthError, IpcTimeoutError } from './errors.js';
+import {
+  NetworkError,
+  ClientError,
+  ServerError,
+  RpcError,
+  AuthError,
+  IpcTimeoutError,
+} from './errors.js';
 import { generateRequestId, sleep } from './utils.js';
 import { IpcLineBuffer, MAX_IPC_MESSAGE_CHARS, ipcMessageTooLargeText } from './ipc-line-buffer.js';
 
@@ -231,7 +238,9 @@ export class BridgeClient extends EventEmitter {
               error = new ClientError(message.error.message);
               break;
             case 2:
-              error = new ServerError(message.error.message);
+              error = message.error.rpcError
+                ? new RpcError(message.error.message, message.error.rpcError)
+                : new ServerError(message.error.message);
               break;
             case 3:
               error = new NetworkError(message.error.message);

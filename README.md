@@ -197,6 +197,7 @@ MCP session commands (after connecting):
   <@session> logging-set-level <level>
   <@session> ping
   <@session> server-discover
+  <@session> request <method> [param:=val ... | <json> | <stdin]
   <@session> logs [-n N] [--follow] [--since 1h]
 
 Run "mcpc" without arguments to show active sessions and OAuth profiles.
@@ -1356,6 +1357,26 @@ Unlike [`mcpc @apify`](#server-instructions), which reports what the connection 
 when it was created, this is a live request. Protocol `2026-07-28` introduced
 `server/discover`, so the command fails on `2025-11-25` (and older) connections, where the
 `initialize` handshake carries the same information — run `mcpc @apify` there instead.
+
+### Raw requests
+
+For vendor or draft methods that `mcpc` has no command for, or to see exactly what a server
+answers, send any JSON-RPC request with its `params` in the same form as tool arguments:
+
+```bash
+mcpc @apify request acme/search query:=hello limit:=10
+echo '{"query":"hello"}' | mcpc @apify request acme/search
+mcpc @apify request tools/list --json    # one page, exactly as the server sent it
+```
+
+The `result` is printed without any validation or changes. If the server answers with a JSON-RPC
+error, `--json` includes its original `code`, `message` and `data` under `rpcError`.
+
+Some methods are refused. Those that make the server act or change state and have a command of
+their own (such as `tools/call`) only work through that command, so `request` cannot be used to get
+around a permission rule on `tools-call`. Messages that belong to the session itself (`initialize`,
+`subscriptions/listen`, `notifications/*`) would disturb its shared connection. `mcpc` never sends a
+raw request twice: if the connection breaks midway, it reports that the outcome is unknown.
 
 ### Async tasks
 

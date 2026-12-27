@@ -168,6 +168,21 @@ export class SessionClient implements IMcpClient {
     );
   }
 
+  async request(method: string, params?: Record<string, unknown>): Promise<unknown> {
+    // Nothing is known about an arbitrary method, so it must never be re-sent after the
+    // bridge died with the request in flight.
+    return this.withRetry(
+      () =>
+        this.bridgeClient.request(
+          'rawRequest',
+          { method, ...(params && { params }) },
+          this.requestTimeoutSecs
+        ),
+      'rawRequest',
+      { idempotent: false }
+    );
+  }
+
   async discover(): Promise<DiscoverResult> {
     return this.withRetry(
       () =>

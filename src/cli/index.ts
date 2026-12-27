@@ -30,6 +30,7 @@ import * as sessions from './commands/sessions.js';
 import * as connect from './commands/connect.js';
 import * as logging from './commands/logging.js';
 import * as utilities from './commands/utilities.js';
+import * as request from './commands/request.js';
 import * as logs from './commands/logs.js';
 import * as auth from './commands/auth.js';
 import * as tasks from './commands/tasks.js';
@@ -498,6 +499,7 @@ ${chalk.bold('MCP session commands (after connecting):')}
   <@session> ${theme.cyan('logging-set-level')} <level>
   <@session> ${theme.cyan('ping')}
   <@session> ${theme.cyan('server-discover')}
+  <@session> ${theme.cyan('request')} <method> [param:=val ... | <json> | <stdin]
   <@session> ${theme.cyan('logs')} [-n N] [--follow] [--since 1h]
 
 Run "mcpc" without arguments to show active sessions and OAuth profiles.
@@ -1618,6 +1620,39 @@ ${jsonHelp(
     )
     .action(async (_options, command) => {
       await utilities.serverDiscover(session, getOptionsFromCommand(command));
+    });
+
+  program
+    .command('request <method> [params...]')
+    .description('Send any JSON-RPC request (low-level).')
+    .addHelpText(
+      'after',
+      `
+${chalk.bold('Arguments:')}
+  key:=value pairs    mcpc ${session} request acme/search query:=hello limit:=10
+  Inline JSON         mcpc ${session} request acme/search '{"query":"hello"}'
+  Stdin pipe          echo '{"query":"hello"}' | mcpc ${session} request acme/search
+
+  These are the request's \`params\`; mcpc adds the JSON-RPC envelope around them.
+
+${chalk.bold('Notes:')}
+  For vendor and draft methods that have no mcpc command, and for seeing exactly
+  what a server answers. Prefer the dedicated commands for everything else: they
+  fetch all pages, validate the result and format it.
+  Refused: tools/call, tasks/cancel, resources/subscribe, resources/unsubscribe and
+  logging/setLevel (use their mcpc commands), tasks/update, initialize,
+  subscriptions/listen, notifications/*, and core methods that the session's
+  protocol version does not have.
+${jsonHelp(
+  'The `result` object, exactly as the server sent it. A JSON-RPC error goes to stderr',
+  '`{ error, code: 2, rpcError: { code, message, data? } }`'
+)}`
+    )
+    .action(async (method, params, _options, command) => {
+      await request.sendRequest(session, method, {
+        args: params,
+        ...getOptionsFromCommand(command),
+      });
     });
 
   // Logs command

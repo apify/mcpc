@@ -7,12 +7,13 @@ import { KNOWN_SESSION_COMMANDS } from '../../../src/cli/parser.js';
 import { SKILLS_EXTENSION_KEY, TASKS_EXTENSION_KEY } from '../../../src/core/extensions.js';
 import type { ServerDetails } from '../../../src/lib/types.js';
 
-const ALWAYS = ['help', 'close', 'restart', 'ping', 'logs', 'grep'];
+const ALWAYS = ['help', 'close', 'restart', 'ping', 'request', 'logs', 'grep'];
 const TASKS = ['tasks-list', 'tasks-get', 'tasks-result', 'tasks-cancel'];
 
 function supported(protocolVersion: string, capabilities: ServerDetails['capabilities']): string[] {
-  return [...KNOWN_SESSION_COMMANDS, 'resources-directory-read']
-    .filter((name) => isSessionCommandSupported(name, { protocolVersion, capabilities }))
+  return KNOWN_SESSION_COMMANDS.filter((name) =>
+    isSessionCommandSupported(name, { protocolVersion, capabilities })
+  )
     .filter((name) => !ALWAYS.includes(name))
     .sort();
 }

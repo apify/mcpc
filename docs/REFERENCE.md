@@ -46,6 +46,7 @@ New to mcpc? Start with the [README](../README.md), or run `mcpc help --skill` f
   - [`mcpc @<session> logging-set-level`](#mcpc-session-logging-set-level)
   - [`mcpc @<session> ping`](#mcpc-session-ping)
   - [`mcpc @<session> server-discover`](#mcpc-session-server-discover)
+  - [`mcpc @<session> request`](#mcpc-session-request)
   - [`mcpc @<session> logs`](#mcpc-session-logs)
 
 ## `mcpc`
@@ -100,6 +101,7 @@ MCP session commands (after connecting):
   <@session> logging-set-level <level>
   <@session> ping
   <@session> server-discover
+  <@session> request <method> [param:=val ... | <json> | <stdin]
   <@session> logs [-n N] [--follow] [--since 1h]
 
 Run "mcpc" without arguments to show active sessions and OAuth profiles.
@@ -520,6 +522,7 @@ Commands:
   logging-set-level <level>             Set MCP server logging level (deprecated).
   ping                                  Ping the MCP server.
   server-discover                       Ask the server what it supports (MCP 2026-07-28+).
+  request <method> [params...]          Send any JSON-RPC request (low-level).
   logs                                  Show or follow the bridge log file for this session.
 
 Output:
@@ -1094,6 +1097,37 @@ JSON output (--json):
   `DiscoverResult` object, verbatim:
   `{ supportedVersions: [...], capabilities: { ... }, instructions?, _meta? }`
   Schema: https://modelcontextprotocol.io/specification/2026-07-28/schema#discoverresult
+```
+
+### `mcpc @<session> request`
+
+```text
+Usage: mcpc @<session> request [options] <method> [params...]
+
+Send any JSON-RPC request (low-level).
+
+Options:
+  --json  Output in JSON format
+
+Arguments:
+  key:=value pairs    mcpc @<session> request acme/search query:=hello limit:=10
+  Inline JSON         mcpc @<session> request acme/search '{"query":"hello"}'
+  Stdin pipe          echo '{"query":"hello"}' | mcpc @<session> request acme/search
+
+  These are the request's `params`; mcpc adds the JSON-RPC envelope around them.
+
+Notes:
+  For vendor and draft methods that have no mcpc command, and for seeing exactly
+  what a server answers. Prefer the dedicated commands for everything else: they
+  fetch all pages, validate the result and format it.
+  Refused: tools/call, tasks/cancel, resources/subscribe, resources/unsubscribe and
+  logging/setLevel (use their mcpc commands), tasks/update, initialize,
+  subscriptions/listen, notifications/*, and core methods that the session's
+  protocol version does not have.
+
+JSON output (--json):
+  The `result` object, exactly as the server sent it. A JSON-RPC error goes to stderr:
+  `{ error, code: 2, rpcError: { code, message, data? } }`
 ```
 
 ### `mcpc @<session> logs`

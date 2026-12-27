@@ -154,6 +154,7 @@ mcpc/
   - Completions: `completion-complete` (argument suggestions for prompts and resource templates)
   - Tasks: `tasks-list`, `tasks-get`, `tasks-result`, `tasks-cancel`
   - Skills: `skills-list`, `skills-get` (io.modelcontextprotocol/skills extension, 2026-07-28+)
+  - Raw requests: `request <method>` (any JSON-RPC request, result printed verbatim; methods that act or change state and have their own command, plus connection-level ones, are refused by `src/core/raw-request.ts`)
   - Other: `grep`, `logs`, `ping`, `logging-set-level`, `restart`, `close`, `help`
 - `mcpc connect <server> @<name>` - Create a named persistent session (also bulk: `mcpc connect <file>` for all config entries, `mcpc connect` for auto-discovered configs; `--proxy` exposes the session as a local MCP HTTP server)
 - `mcpc login <server> [--profile <name>]` - Login via OAuth and save auth profile (`--grant client-credentials` for non-interactive M2M auth, `--grant id-jag` for enterprise-managed authorization via the corporate IdP)

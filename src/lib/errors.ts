@@ -62,6 +62,28 @@ export class ServerError extends McpError {
   }
 }
 
+/** The `error` member of a JSON-RPC response, as the server sent it */
+export interface JsonRpcErrorObject {
+  code: number;
+  message: string;
+  data?: unknown;
+}
+
+/**
+ * A server error that keeps the JSON-RPC error it stands for (exit code 2)
+ *
+ * Raised by the `request` command, whose callers want the server's own answer: `rpcError`
+ * is printed next to the message (`--json`: as the `rpcError` field).
+ */
+export class RpcError extends ServerError {
+  public readonly rpcError: JsonRpcErrorObject;
+
+  constructor(message: string, rpcError: JsonRpcErrorObject, details?: unknown) {
+    super(message, details);
+    this.rpcError = rpcError;
+  }
+}
+
 /**
  * Network error (exit code 3)
  * Used for connection failures, timeouts, DNS errors, etc.
@@ -197,6 +219,10 @@ export function formatHumanError(error: unknown, verbose = false): string {
   const mcpError = toMcpError(error);
 
   let output = `Error: ${mcpError.message}`;
+
+  if (mcpError instanceof RpcError && mcpError.rpcError.data !== undefined) {
+    output += `\n\nError data:\n${JSON.stringify(mcpError.rpcError.data, null, 2)}`;
+  }
 
   if (verbose && mcpError.details) {
     output += `\n\nDetails:\n${JSON.stringify(mcpError.details, null, 2)}`;
