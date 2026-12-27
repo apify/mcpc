@@ -18,5 +18,8 @@ export * from './capabilities.js';
 // Export protocol version constants and helpers
 export * from './protocol.js';
 
+// Export the per-request timeout scope
+export * from './request-timeout.js';
+
 // Export the official MCP extension registry
 export * from './extensions.js';
