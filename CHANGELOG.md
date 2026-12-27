@@ -19,6 +19,7 @@ Each version opens with a one-line summary, which also opens its GitHub release.
 
 ### Fixed
 
+- Tool results and other server responses can now be up to 100 MB instead of 10 MB, so large images returned inline are no longer lost.
 - A one-off `--timeout` no longer applies to other commands running on the same session at the same time. Before, a command started while another one with `--timeout 5` was still running also timed out after 5 seconds.
 
 ## [0.9.0] - 2026-12-26
