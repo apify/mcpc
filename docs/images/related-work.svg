@@ -11,7 +11,7 @@
 </style>
 <rect class="bg" width="1263" height="892"/>
 <rect class="hl" x="16" y="150" width="1231" height="36"/>
-<text class="bold" transform="translate(373 140) rotate(-90)">MCP</text>
+<text class="bold" transform="translate(373 140) rotate(-90)">MCP version</text>
 <text class="bold" transform="translate(440 140) rotate(-90)">Active</text>
 <text class="bold" transform="translate(492 140) rotate(-90)">Lang</text>
 <text class="bold" transform="translate(554 140) rotate(-90)">Stars</text>

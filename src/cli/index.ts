@@ -37,8 +37,10 @@ import * as tasks from './commands/tasks.js';
 import * as grepCmd from './commands/grep.js';
 import { clean } from './commands/clean.js';
 import { MCPC_OAUTH_CALLBACK_HOSTS, MCPC_OAUTH_CALLBACK_PORTS } from '../lib/auth/oauth-utils.js';
-import type { OutputMode, X402SchemePreference } from '../lib/index.js';
+import type { OutputMode, SessionData, X402SchemePreference } from '../lib/index.js';
 import { X402_SCHEME_PREFERENCES } from '../lib/index.js';
+import { getSession } from '../lib/sessions.js';
+import { isSessionCommandSupported } from './session-commands.js';
 import { parseX402BudgetUsd } from '../lib/x402/budget.js';
 import {
   extractOptions,
@@ -1699,10 +1701,6 @@ ${jsonHelp(
 }
 
 /**
- * Create a Commander program for session subcommands
- * Separate from top-level program to avoid command name conflicts
- */
-/**
  * Shorter terms for the `mcpc @session --help` command list. Commander pads every
  * command and option in that screen to the longest term, and the 100-column help width
  * leaves room for the descriptions only while the longest term stays under ~40 columns.
@@ -1713,8 +1711,17 @@ const SESSION_COMMAND_LIST_TERMS: Record<string, string> = {
   'completion-complete': 'completion-complete <type> <ref> ...',
 };
 
-function createSessionProgram(): Command {
+/**
+ * Create a Commander program for session subcommands
+ * Separate from top-level program to avoid command name conflicts
+ *
+ * With `sessionData` of a session that has connected before, the help screen lists only
+ * the commands its server supports. The others stay registered: calling one still explains
+ * why it cannot work, and its own `--help` is still available.
+ */
+function createSessionProgram(sessionData?: SessionData): Command {
   const program = new Command();
+  const isFiltered = !!sessionData?.capabilities;
 
   program.configureOutput({
     // Suppress Commander's default error output; we handle errors in the catch block
@@ -1728,7 +1735,14 @@ function createSessionProgram(): Command {
     subcommandTerm: (cmd) =>
       SESSION_COMMAND_LIST_TERMS[cmd.name()] ??
       `${cmd.name()} ${cmd.usage()}`.replace(/^\[options\]\s*|\s*\[options\]/g, '').trim(),
-    styleTitle: (str) => chalk.bold(str),
+    visibleCommands: (cmd) => {
+      const commands = new Help().visibleCommands(cmd);
+      return isFiltered
+        ? commands.filter((c) => isSessionCommandSupported(c.name(), sessionData))
+        : commands;
+    },
+    styleTitle: (str) =>
+      chalk.bold(isFiltered && str === 'Commands:' ? 'Available commands:' : str),
     styleSubcommandText: (str) => theme.cyan(str),
   });
 
@@ -1823,7 +1837,12 @@ async function handleSessionCommands(session: string, rawArgs: string[]): Promis
     return;
   }
 
-  const program = createSessionProgram();
+  // Help lists only what the session's server supports, as recorded at connect time, so it
+  // needs no request. Without a usable record (unknown session), it lists every command.
+  const isHelp = argsSlice.some((arg) => ['help', '--help', '-h'].includes(arg));
+  const sessionData = isHelp ? await getSession(session).catch(() => undefined) : undefined;
+
+  const program = createSessionProgram(sessionData);
   program.name(`mcpc ${session}`);
 
   // Override exit so Commander throws instead of calling process.exit()

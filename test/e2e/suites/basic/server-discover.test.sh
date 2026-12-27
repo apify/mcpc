@@ -21,6 +21,14 @@ _SESSIONS_CREATED+=("$SESSION")
 test_pass
 
 if [[ "$E2E_SERVER_PROTOCOL" == "modern" ]]; then
+  test_case "session help lists server-discover and not the 2025-era commands"
+  run_mcpc "$SESSION" --help
+  assert_success
+  assert_contains "$STDOUT" "Available commands:"
+  assert_contains "$STDOUT" "server-discover"
+  assert_not_contains "$STDOUT" "logging-set-level"
+  test_pass
+
   test_case "server-discover reports what the server advertises"
   run_mcpc "$SESSION" server-discover
   assert_success
