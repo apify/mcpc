@@ -8,7 +8,8 @@
  *    retrying once. A 402 on any other request (the handshake, a ping, the notification
  *    stream) is passed through unpaid: mcpc pays for tool calls, which a user or agent
  *    makes on purpose, never for requests it issues by itself.
- * 4. Charge every signed payment against the session's budget (see budget.ts)
+ * 4. Check the payee against the server's DNS (see payee-proof.ts) and charge every signed
+ *    payment against the session's budget (see budget.ts)
  *
  * Payment is injected in two places simultaneously (server decides which to use):
  * - HTTP header: PAYMENT-SIGNATURE (base64-encoded payment payload)
@@ -44,7 +45,8 @@ import {
   type PaymentRequiredHeader,
   type SchemePreference,
 } from './signer.js';
-import { X402BudgetError, formatUsdc, type X402Budget } from './budget.js';
+import { X402PaymentRefusedError, formatUsdc, type X402Budget } from './budget.js';
+import { assertPayeeListed } from './payee-proof.js';
 import { createLogger } from '../logger.js';
 import type { DetachedToolCall } from '../types.js';
 
@@ -141,15 +143,21 @@ export function recordPaymentRequiredTool(cache: X402PaymentCache, toolName: str
  *
  * Every payment a session makes goes through here, whichever of the three ways the server
  * asked for it (tool metadata, HTTP 402, payment-required tool result), so the budget
- * cannot be sidestepped by choosing another channel. Without a budget (the manual
- * `mcpc x402 sign`) it signs directly.
+ * and the payee check cannot be sidestepped by choosing another channel. Without a budget
+ * (the manual `mcpc x402 sign`) it signs directly.
  *
+ * @param serverUrl the URL the session is connected to, whose DNS may list who to pay
+ * @throws X402PayeeError when the server's DNS lists addresses to pay and this is not one
  * @throws X402BudgetError when the payment exceeds what the budget has left
  */
 export async function signSessionPayment(
   budget: X402Budget | undefined,
-  input: SignPaymentInput
+  input: SignPaymentInput,
+  serverUrl?: string
 ): Promise<SignPaymentResult> {
+  if (serverUrl) {
+    await assertPayeeListed(serverUrl, String(input.accept.payTo), input.accept.network);
+  }
   if (!budget) {
     return signPayment(input);
   }
@@ -313,6 +321,9 @@ export interface X402FetchMiddlewareOptions {
 
   /** The session's spending budget; every payment signed here is charged against it */
   budget?: X402Budget;
+
+  /** The URL the session is connected to, to check who it says to pay against its DNS */
+  serverUrl?: string;
 }
 
 /**
@@ -327,7 +338,7 @@ export function createX402FetchMiddleware(
   baseFetch: FetchLike,
   options: X402FetchMiddlewareOptions
 ): FetchLike {
-  const { wallet, getToolByName, paymentCache, schemePreference, budget } = options;
+  const { wallet, getToolByName, paymentCache, schemePreference, budget, serverUrl } = options;
 
   return async (url: string | URL, init?: RequestInit): Promise<Response> => {
     // Try to get a payment signature (cached or freshly signed) for tools/call requests
@@ -337,7 +348,8 @@ export function createX402FetchMiddleware(
       getToolByName,
       paymentCache,
       schemePreference,
-      budget
+      budget,
+      serverUrl
     );
     if (paymentSignature) {
       const enhancedInit = injectPayment(init, paymentSignature);
@@ -360,7 +372,8 @@ export function createX402FetchMiddleware(
         wallet,
         paymentCache,
         schemePreference,
-        budget
+        budget,
+        serverUrl
       );
     }
 
@@ -377,7 +390,8 @@ export function createX402FetchMiddleware(
         wallet,
         paymentCache,
         schemePreference,
-        budget
+        budget,
+        serverUrl
       );
     }
 
@@ -396,7 +410,8 @@ async function getOrSignPayment(
   getToolByName: ((name: string) => Tool | undefined) | undefined,
   paymentCache: X402PaymentCache,
   schemePreference?: SchemePreference,
-  budget?: X402Budget
+  budget?: X402Budget,
+  serverUrl?: string
 ): Promise<string | undefined> {
   if (!init?.body) {
     return undefined;
@@ -454,16 +469,16 @@ async function getOrSignPayment(
   }
 
   try {
-    const result = await signSessionPayment(budget, { wallet, accept });
+    const result = await signSessionPayment(budget, { wallet, accept }, serverUrl);
     logger.debug(
       `Fresh payment signed: scheme=${accept.scheme} amount=$${result.amountUsd.toFixed(6)} to=${result.to} network=${result.networkLabel}`
     );
     paymentCache.signature = result.paymentSignatureBase64;
     return result.paymentSignatureBase64;
   } catch (error) {
-    // Out of budget is the answer the caller needs, not a reason to send the call unpaid
+    // A refusal is the answer the caller needs, not a reason to send the call unpaid
     // and have the server's payment request shown instead.
-    if (error instanceof X402BudgetError) {
+    if (error instanceof X402PaymentRefusedError) {
       throw error;
     }
     logger.warn(`Payment signing failed for tool "${toolName}":`, error);
@@ -483,7 +498,8 @@ async function handle402Fallback(
   wallet: SignerWallet,
   paymentCache: X402PaymentCache,
   schemePreference?: SchemePreference,
-  budget?: X402Budget
+  budget?: X402Budget,
+  serverUrl?: string
 ): Promise<Response> {
   // Pay only for tool calls. Every other request is one mcpc makes on its own (the
   // handshake, tools/list, the keepalive ping every 30 seconds, the notification stream),
@@ -517,11 +533,11 @@ async function handle402Fallback(
 
   // Sign the payment
   try {
-    const result = await signSessionPayment(budget, {
-      wallet,
-      accept,
-      resource: header.resource,
-    });
+    const result = await signSessionPayment(
+      budget,
+      { wallet, accept, resource: header.resource },
+      serverUrl
+    );
 
     logger.debug(
       `402 fallback payment signed: scheme=${accept.scheme} amount=$${result.amountUsd.toFixed(6)} to=${result.to} network=${result.networkLabel}`
@@ -540,7 +556,7 @@ async function handle402Fallback(
     captureSettlementReceipt(paymentCache, originalInit, retryResponse);
     return retryResponse;
   } catch (error) {
-    if (error instanceof X402BudgetError) {
+    if (error instanceof X402PaymentRefusedError) {
       throw error;
     }
     logger.warn('402 fallback signing failed:', error);

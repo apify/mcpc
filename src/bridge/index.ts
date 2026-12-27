@@ -745,6 +745,7 @@ class BridgeProcess {
         getToolByName,
         paymentCache: this.x402PaymentCache,
         budget: await this.getX402Budget(),
+        serverUrl: serverConfig.url,
         ...(this.options.x402 && { schemePreference: this.options.x402 }),
       });
     }
@@ -1506,19 +1507,19 @@ class BridgeProcess {
     // Invalidate cache and sign fresh
     this.x402PaymentCache.signature = null;
     try {
-      const signed = await signSessionPayment(await this.getX402Budget(), {
-        wallet: this.x402Wallet,
-        accept: parsed.accept,
-        resource: parsed.resource,
-      });
+      const signed = await signSessionPayment(
+        await this.getX402Budget(),
+        { wallet: this.x402Wallet, accept: parsed.accept, resource: parsed.resource },
+        this.options.serverConfig.url
+      );
       this.x402PaymentCache.signature = signed.paymentSignatureBase64;
       logger.debug(
         `Fresh payment signed for retry: $${signed.amountUsd.toFixed(6)} to ${signed.to} on ${signed.networkLabel}`
       );
     } catch (signError) {
-      // Out of budget: tell the caller, instead of handing back the server's payment request
-      const { X402BudgetError } = await import('../lib/x402/budget.js');
-      if (signError instanceof X402BudgetError) {
+      // Refused: tell the caller why, instead of handing back the server's payment request
+      const { X402PaymentRefusedError } = await import('../lib/x402/budget.js');
+      if (signError instanceof X402PaymentRefusedError) {
         throw signError;
       }
       logger.warn('Failed to sign fresh payment for 402 retry:', signError);

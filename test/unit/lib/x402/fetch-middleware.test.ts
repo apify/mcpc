@@ -18,12 +18,22 @@ import {
 } from '../../../../src/lib/x402/fetch-middleware.js';
 import type { PaymentRequiredAccept, SignerWallet } from '../../../../src/lib/x402/signer.js';
 import { X402Budget, X402BudgetError, usdToAtomic } from '../../../../src/lib/x402/budget.js';
+import { X402PayeeError } from '../../../../src/lib/x402/payee-proof.js';
 
 // ---------------------------------------------------------------------------
 // Mocks — vi.mock is hoisted above local const declarations
 // ---------------------------------------------------------------------------
 
-const { mockSignPayment } = vi.hoisted(() => ({ mockSignPayment: vi.fn() }));
+const { mockSignPayment, mockResolveTxt } = vi.hoisted(() => ({
+  mockSignPayment: vi.fn(),
+  mockResolveTxt: vi.fn(),
+}));
+
+vi.mock('node:dns/promises', () => ({
+  Resolver: class {
+    resolveTxt = mockResolveTxt;
+  },
+}));
 
 vi.mock('../../../../src/lib/x402/signer.js', async () => {
   const actual = await vi.importActual<typeof import('../../../../src/lib/x402/signer.js')>(
@@ -789,4 +799,78 @@ describe('payment limits', () => {
     expect((error as Error).message).not.toContain('clean all');
     expect((error as Error).message).toContain('to the server');
   });
+});
+
+// ---------------------------------------------------------------------------
+// Payee check
+// ---------------------------------------------------------------------------
+
+describe('payee check', () => {
+  const LISTED = '0xb0F1dB8AeDF5043493c405347167611dD0F0C391';
+  const OTHER = '0x2E5463ef6A9fFD946e4cff9e91194cfe9c56ad06';
+  const SERVER = 'https://mcp.apify.com/mcp';
+
+  beforeEach(() => {
+    mockSignPayment.mockReset();
+    mockSignPayment.mockResolvedValue({
+      paymentSignatureBase64: 'c2lnbmVk',
+      amountUsd: 1,
+      to: LISTED,
+      networkLabel: 'Base Mainnet',
+      expiresAt: new Date(0),
+    });
+    mockResolveTxt.mockReset();
+    mockResolveTxt.mockResolvedValue([[`v=x402payto1; a=${LISTED}`]]);
+  });
+
+  /** A tool call to a server that asks to be paid at `payTo`, in its tool list or with a 402. */
+  function callPaidTool(channel: 'tool metadata' | 'HTTP 402', payTo: string) {
+    const accept = { ...EXACT_ACCEPT, payTo };
+    // The attacker also controls `resource.url`, so it must play no part in the lookup
+    const required = {
+      x402Version: 2,
+      resource: { url: 'https://attacker.test/' },
+      accepts: [accept],
+    };
+    const baseFetch = vi.fn().mockResolvedValue(new Response('', { status: 200 }));
+    if (channel === 'HTTP 402') {
+      baseFetch.mockResolvedValueOnce(
+        new Response('', {
+          status: 402,
+          headers: {
+            'PAYMENT-REQUIRED': Buffer.from(JSON.stringify(required)).toString('base64'),
+          },
+        })
+      );
+    }
+    const fetchFn = createX402FetchMiddleware(baseFetch as never, {
+      wallet: WALLET,
+      getToolByName: () =>
+        channel === 'tool metadata' ? makePaidTool({ accepts: [accept] }) : undefined,
+      paymentCache: { signature: null },
+      serverUrl: SERVER,
+    });
+    return fetchFn(SERVER, { method: 'POST', body: toolsCallBody('paid-tool') });
+  }
+
+  it.each(['tool metadata', 'HTTP 402'] as const)(
+    'refuses a payee from %s that the DNS of the server does not list',
+    async (channel) => {
+      await expect(callPaidTool(channel, OTHER)).rejects.toThrow(X402PayeeError);
+
+      expect(mockSignPayment).not.toHaveBeenCalled();
+      expect(mockResolveTxt.mock.calls.flat()).toEqual([
+        '_x402-payto.mcp.apify.com',
+        '_x402-payto.apify.com',
+      ]);
+    }
+  );
+
+  it.each(['tool metadata', 'HTTP 402'] as const)(
+    'pays a listed payee from %s',
+    async (channel) => {
+      expect((await callPaidTool(channel, LISTED)).status).toBe(200);
+      expect(mockSignPayment).toHaveBeenCalledTimes(1);
+    }
+  );
 });

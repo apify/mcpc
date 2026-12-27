@@ -948,6 +948,11 @@ The server names the amount of every payment, so `mcpc` bounds what a session ca
 - **A day at most.** An authorization is valid for as long as the server asks, up to 24 hours.
 - **No auto-discovery.** `--x402` is refused for a bare `mcpc connect`, which would enable
   payments to every server found in config files.
+- **The right payee, if the server's DNS says who that is.** A server can list its payment
+  addresses in DNS, as TXT records `v=x402payto1; a=0x…` at `_x402-payto.<domain>`
+  ([proposed x402 extension](https://github.com/x402-foundation/x402/pull/4524)). If it does,
+  a request to pay any other address is refused, since someone who breaks into the server can
+  change the request but usually not the DNS. Servers without such a record are paid as usual.
 
 ```bash
 # Allow this session to pay up to $2 in total
