@@ -40,8 +40,16 @@ import { createLogger, getVerbose } from '../lib/logger.js';
 import type { ServerConfig } from '../lib/types.js';
 import { ClientError } from '../lib/errors.js';
 import { proxyFetch } from '../lib/proxy.js';
+import { MAX_IPC_MESSAGE_CHARS } from '../lib/ipc-line-buffer.js';
 import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
+
+/**
+ * Unparsed stdout the SDK buffers from a stdio server (its default is 10 MB).
+ * Past it the SDK drops the data and the request just hangs until its timeout, so
+ * keep it above the IPC limit, which reports an oversized result as a clear error.
+ */
+const STDIO_MAX_BUFFER_BYTES = 2 * MAX_IPC_MESSAGE_CHARS;
 
 /**
  * Options for createStdioTransport
@@ -72,6 +80,7 @@ export function createStdioTransport(
   const shouldPipe = !!options.onStderrLine;
   const params: StdioServerParameters = {
     ...config,
+    maxBufferSize: STDIO_MAX_BUFFER_BYTES,
     stderr: shouldPipe ? 'pipe' : getVerbose() ? 'inherit' : 'ignore',
   };
 

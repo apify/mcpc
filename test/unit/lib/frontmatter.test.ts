@@ -401,7 +401,7 @@ describe('hostile or malformed input', () => {
 
   it('splits a key with a long interior run of spaces in linear time', () => {
     // The former regex-based split backtracked quadratically on the spaces between
-    // the key and the colon: 0.5 s at 20k, hours within the 10 MB IPC cap.
+    // the key and the colon: 0.5 s at 20k, hours within the IPC cap.
     const run = ' '.repeat(200_000);
     const started = performance.now();
     expect(parse(`a${run}b: v`)).toEqual({ [`a${run}b`]: 'v' });
