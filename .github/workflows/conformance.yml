@@ -64,6 +64,10 @@ jobs:
             slug: auth-metadata-var1
           - scenario: auth/metadata-var2
             slug: auth-metadata-var2
+          - scenario: auth/metadata-var3
+            slug: auth-metadata-var3
+          - scenario: auth/scope-from-www-authenticate
+            slug: auth-scope-from-www-authenticate
           - scenario: auth/scope-from-scopes-supported
             slug: auth-scope-from-scopes-supported
           - scenario: auth/scope-omitted-when-undefined
@@ -74,6 +78,8 @@ jobs:
             slug: auth-token-endpoint-auth-post
           - scenario: auth/token-endpoint-auth-none
             slug: auth-token-endpoint-auth-none
+          - scenario: auth/basic-cimd
+            slug: auth-basic-cimd
           - scenario: auth/pre-registration
             slug: auth-pre-registration
           - scenario: auth/2025-03-26-oauth-endpoint-fallback

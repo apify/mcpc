@@ -19,6 +19,7 @@ Each version opens with a one-line summary, which also opens its GitHub release.
 
 ### Fixed
 
+- `mcpc login` now follows the server's `WWW-Authenticate` challenge: it finds login metadata published at a custom URL, and requests the scopes the server asks for unless `--scope` is given.
 - A one-off `--timeout` no longer applies to other commands running on the same session at the same time. Before, a command started while another one with `--timeout 5` was still running also timed out after 5 seconds.
 
 ## [0.9.0] - 2026-12-26

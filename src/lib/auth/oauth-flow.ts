@@ -5,14 +5,23 @@
  */
 
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'http';
+import { createRequire } from 'module';
 import type { Socket } from 'net';
 import { URL } from 'url';
 import { createInterface } from 'readline';
-import { auth as sdkAuth, OAuthError as SdkOAuthError } from '@modelcontextprotocol/client';
+import {
+  auth as sdkAuth,
+  CLIENT_CAPABILITIES_META_KEY,
+  CLIENT_INFO_META_KEY,
+  extractWWWAuthenticateParams,
+  OAuthError as SdkOAuthError,
+  PROTOCOL_VERSION_META_KEY,
+} from '@modelcontextprotocol/client';
 import { OAuthProvider, type OAuthProviderOptions } from './oauth-provider.js';
 import { getServerHost, timingSafeStringEqual } from '../utils.js';
 import { AuthError, ClientError } from '../errors.js';
 import { createLogger } from '../logger.js';
+import { proxyFetch } from '../proxy.js';
 import { describeAuthError } from './client-credentials.js';
 import type { AuthProfile } from '../types.js';
 import {
@@ -22,7 +31,14 @@ import {
 } from './oauth-utils.js';
 import { renderAuthPage } from './auth-page.js';
 
+const { version: mcpcVersion } = createRequire(import.meta.url)('../../../package.json') as {
+  version: string;
+};
+
 const logger = createLogger('oauth-flow');
+
+/** Upper bound for the request that asks the server what a login needs. */
+const CHALLENGE_TIMEOUT_MILLIS = 10_000;
 
 /**
  * Parameters extracted from the authorization callback. `iss` is the RFC 9207
@@ -742,6 +758,67 @@ export async function runInteractiveAuthorization(
   }
 }
 
+/** What the server's 401 response says about logging in. */
+export interface LoginChallenge {
+  /** Where the server publishes its protected resource metadata (RFC 9728 §5.1). */
+  resourceMetadataUrl?: URL;
+  /** The scopes a login needs, space-separated (RFC 6750 §3). */
+  scope?: string;
+}
+
+/**
+ * Ask the server what a login needs: send one request without a token and read the
+ * `WWW-Authenticate` header of its 401 response. The MCP spec ranks what it says above
+ * the well-known metadata locations and the metadata's `scopes_supported`.
+ *
+ * The request is a `tools/list` of MCP 2026-07-28, which opens no session. Servers of
+ * earlier versions check the token before they look at the request.
+ *
+ * Returns an empty challenge when the server sends none or cannot be reached, so that
+ * login goes on with the well-known locations.
+ */
+export async function fetchLoginChallenge(serverUrl: string): Promise<LoginChallenge> {
+  const protocolVersion = '2026-07-28';
+  try {
+    const response = await proxyFetch(serverUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        'MCP-Protocol-Version': protocolVersion,
+        'Mcp-Method': 'tools/list',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/list',
+        params: {
+          _meta: {
+            [PROTOCOL_VERSION_META_KEY]: protocolVersion,
+            [CLIENT_INFO_META_KEY]: { name: 'mcpc', version: mcpcVersion },
+            [CLIENT_CAPABILITIES_META_KEY]: {},
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(CHALLENGE_TIMEOUT_MILLIS),
+    });
+    await response.body?.cancel();
+    if (response.status !== 401) return {};
+
+    const { resourceMetadataUrl, scope } = extractWWWAuthenticateParams(response);
+    logger.debug(
+      `Login challenge: resource_metadata=${resourceMetadataUrl?.href ?? '(none)'} scope=${scope ?? '(none)'}`
+    );
+    return {
+      ...(resourceMetadataUrl ? { resourceMetadataUrl } : {}),
+      ...(scope ? { scope } : {}),
+    };
+  } catch (error) {
+    logger.debug(`Could not get a login challenge from the server: ${(error as Error).message}`);
+    return {};
+  }
+}
+
 /**
  * Perform interactive OAuth flow
  * Opens browser for user authentication and handles callback
@@ -923,13 +1000,14 @@ export async function performOAuthFlow(
 
     try {
       // Start OAuth flow
-      logger.debug('Calling SDK auth()...');
-      const authOptions: { serverUrl: string; scope?: string } = {
+      const challenge = await fetchLoginChallenge(normalizedServerUrl);
+      // --scope wins over the scopes the server asks for
+      const authOptions = {
         serverUrl: normalizedServerUrl,
+        ...challenge,
+        ...(scope !== undefined ? { scope } : {}),
       };
-      if (scope !== undefined) {
-        authOptions.scope = scope;
-      }
+      logger.debug('Calling SDK auth()...');
       const result = await sdkAuth(provider, authOptions);
 
       if (result === 'REDIRECT') {
