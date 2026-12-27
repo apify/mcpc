@@ -34,6 +34,7 @@ Everything is self-documenting — when unsure, ask the CLI:
 ```bash
 mcpc --help                       # all commands + global options
 mcpc help connect                 # help for one command
+mcpc @apify --help                # commands this session's server supports
 mcpc @apify tools-call foo --help # that tool's details + schema
 ```
 

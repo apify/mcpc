@@ -9,6 +9,10 @@ Each version opens with a one-line summary, which also opens its GitHub release.
 
 ## [Unreleased]
 
+### Changed
+
+- `mcpc @session --help` now lists only the commands the session's server supports, under "Available commands". `mcpc --help` still lists all of them.
+
 ### Fixed
 
 - A one-off `--timeout` no longer applies to other commands running on the same session at the same time. Before, a command started while another one with `--timeout 5` was still running also timed out after 5 seconds.
