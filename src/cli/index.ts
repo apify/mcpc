@@ -23,6 +23,7 @@ import {
 import * as tools from './commands/tools.js';
 import * as resources from './commands/resources.js';
 import * as skills from './commands/skills.js';
+import * as events from './commands/events.js';
 import * as help from './commands/help.js';
 import * as prompts from './commands/prompts.js';
 import * as completion from './commands/completion.js';
@@ -45,6 +46,7 @@ import { parseX402BudgetUsd } from '../lib/x402/budget.js';
 import {
   extractOptions,
   getTimeoutArg,
+  parseTimeoutSecs,
   preProcessSkillArgv,
   preProcessX402Argv,
   getVerboseFromEnv,
@@ -142,13 +144,7 @@ function getOptionsFromCommand(command: Command): HandlerOptions {
 
   // Only include optional properties if they're present
   if (opts.timeout) {
-    const timeoutSecs = parseInt(opts.timeout as string, 10);
-    if (isNaN(timeoutSecs) || timeoutSecs <= 0) {
-      throw new ClientError(
-        `Invalid --timeout value: "${opts.timeout as string}". Must be a positive number (seconds).`
-      );
-    }
-    options.timeoutSecs = timeoutSecs;
+    options.timeoutSecs = parseTimeoutSecs(opts.timeout as string);
   }
   if (opts.profile === false) {
     options.noProfile = true;
@@ -466,7 +462,7 @@ function createTopLevelProgram(): Command {
     .option('--json', 'Output in JSON format for scripting')
     .option('--verbose', 'Enable debug logging')
     .option('--profile <name>', 'OAuth profile for the server ("default" if not provided)')
-    .option('--timeout <seconds>', 'Request timeout in seconds (default: 60)')
+    .option('--timeout <time>', 'Request timeout, in seconds or like 5m (default: 60)')
     .option('--max-chars <n>', 'Truncate output to n characters (ignored in --json mode)')
     .option('--insecure', 'Skip TLS certificate verification (for self-signed certs)')
     .version(mcpcVersion, '-v, --version', 'Output the version number')
@@ -496,6 +492,10 @@ ${chalk.bold('MCP session commands (after connecting):')}
   <@session> ${theme.cyan('resources-directory-read')} <uri>
   <@session> ${theme.cyan('skills-list')}
   <@session> ${theme.cyan('skills-get')} <skill> [file] [--raw]
+  <@session> ${theme.cyan('events-list')} [--full]
+  <@session> ${theme.cyan('events-get')} <name>
+  <@session> ${theme.cyan('events-poll')} <name> [arg:=val ... | <json>] [--cursor <cursor>] [--wait]
+  <@session> ${theme.cyan('events-stream')} <name> [arg:=val ... | <json>] [--cursor <cursor>]
   <@session> ${theme.cyan('logging-set-level')} <level>
   <@session> ${theme.cyan('ping')}
   <@session> ${theme.cyan('server-discover')}
@@ -1489,6 +1489,119 @@ ${jsonHelp(
       await resources.readResourceDirectory(session, uri, getOptionsFromCommand(command));
     });
 
+  // Events commands (MCP extension: io.modelcontextprotocol/events)
+  // Spec: https://github.com/modelcontextprotocol/ext-events
+  program
+    .command('events-list')
+    .description('List the event types the server publishes.')
+    .option('--full', 'Show arguments and payload of every event type')
+    .addHelpText(
+      'after',
+      `
+${chalk.bold('Notes:')}
+  Events need a 2026-07-28 connection and a server that declares the events
+  extension (shown by: mcpc ${session}).
+${jsonHelp(
+  'Array of `EventDescriptor` objects, as the server sent them',
+  '`[{ name, description?, delivery: [...], inputSchema, payloadSchema }, ...]`'
+)}`
+    )
+    .action(async (_options, command) => {
+      await events.listEvents(session, getOptionsFromCommand(command));
+    });
+
+  program
+    .command('events-get <name>')
+    .description('Show the arguments and payload of an event type.')
+    .addHelpText(
+      'after',
+      jsonHelp(
+        '`EventDescriptor` object, as the server sent it',
+        '`{ name, description?, delivery: [...], inputSchema, payloadSchema }`'
+      )
+    )
+    .action(async (name, _options, command) => {
+      await events.getEvent(session, name, getOptionsFromCommand(command));
+    });
+
+  const eventsArgumentsHelp = (command: string): string => `
+${chalk.bold('Arguments:')}
+  key:=value pairs    mcpc ${session} ${command} build.finished branch:=main
+  Inline JSON         mcpc ${session} ${command} build.finished '{"branch":"main"}'
+
+  \`mcpc ${session} events-get <name>\` shows what an event type accepts. Unlike in
+  tools-call, arguments are never read from stdin.
+`;
+
+  program
+    .command('events-poll <name> [args...]')
+    .description('Get the events since a cursor, then exit.')
+    .option('--cursor <cursor>', 'Continue after this point (see below)')
+    .option('--max-age <time>', 'With --cursor, skip events older than e.g. 90 or 5m')
+    .option('--wait', 'Wait until at least one event arrives')
+    .addHelpText(
+      'after',
+      `${eventsArgumentsHelp('events-poll')}
+${chalk.bold('Notes:')}
+  Without --cursor, there are no events yet, only a cursor that marks the current
+  point. Pass the cursor of each answer to the next call to get every event once.
+  With --wait, the command ends with no events once --timeout runs out (default: 60
+  seconds). That is not an error.
+  A null cursor means that the server keeps no past events of this type, so events
+  between two polls are lost. Use events-stream to get them all.
+
+${chalk.bold('Examples:')}
+  mcpc ${session} events-poll build.finished --wait --timeout 10m
+  cursor=$(mcpc ${session} events-poll build.finished --json | jq -r .cursor)
+  mcpc ${session} events-poll build.finished --cursor "$cursor" --max-age 1h
+${jsonHelp(
+  'Object with the events and the cursor for the next call. `truncated: true` means that\n' +
+    '  the server no longer had some events after the given cursor',
+  '`{ events: [{ eventId, name, timestamp, data }, ...], cursor: string | null, truncated? }`'
+)}`
+    )
+    .action(async (name, args, opts, command) => {
+      await events.pollEvents(session, name, {
+        args,
+        cursor: opts.cursor,
+        maxAge: opts.maxAge,
+        wait: opts.wait,
+        ...getOptionsFromCommand(command),
+      });
+    });
+
+  program
+    .command('events-stream <name> [args...]')
+    .description('Print events as they arrive, until stopped.')
+    .option('--cursor <cursor>', 'Start after this point instead of now')
+    .option('--max-age <time>', 'With --cursor, skip events older than e.g. 90 or 5m')
+    .addHelpText(
+      'after',
+      `${eventsArgumentsHelp('events-stream')}
+${chalk.bold('Notes:')}
+  Runs until Ctrl+C, or until --timeout if you set it: there is no default limit here.
+  Both end with exit code 0. It is an error when the server ends the subscription.
+  Only events go to stdout, one per line. Interrupted connections are restored.
+  To continue later, pass the cursor of the last event to --cursor. An event or two may
+  then come again, so skip the \`eventId\`s you have already seen.
+
+${chalk.bold('Examples:')}
+  mcpc ${session} events-stream build.finished branch:=main
+  mcpc ${session} events-stream build.finished --json --timeout 8h >> builds.jsonl
+${jsonHelp(
+  'One `EventOccurrence` object per line (JSON Lines)',
+  '`{ eventId, name, timestamp, data, cursor: string | null }`'
+)}`
+    )
+    .action(async (name, args, opts, command) => {
+      await events.streamEvents(session, name, {
+        args,
+        cursor: opts.cursor,
+        maxAge: opts.maxAge,
+        ...getOptionsFromCommand(command),
+      });
+    });
+
   // Prompts commands
   program
     .command('prompts-list')
@@ -1753,7 +1866,7 @@ function createSessionProgram(sessionData?: SessionData): Command {
     .option('--json', 'Output in JSON format for scripting and code mode')
     .option('--verbose', 'Enable debug logging')
     .option('--profile <name>', 'OAuth profile override')
-    .option('--timeout <seconds>', 'Request timeout in seconds (default: 60)')
+    .option('--timeout <time>', 'Request timeout, in seconds or like 5m (default: 60)')
     .option('--max-chars <n>', 'Truncate output to n characters (ignored in --json mode)')
     .option('--insecure', 'Skip TLS certificate verification (for self-signed certs)')
     .addHelpText('after', SESSION_DETAILS_HELP);
@@ -1762,16 +1875,12 @@ function createSessionProgram(sessionData?: SessionData): Command {
 }
 
 /**
- * Reject a --timeout that is not a positive number, as getOptionsFromCommand does.
- * The session shortcuts below read their options with extractOptions, which does not check it.
+ * Reject an invalid --timeout, as getOptionsFromCommand does. The session shortcuts below
+ * read their options with extractOptions, which does not check it.
  */
-function assertValidTimeout(args: string[], timeoutSecs: number | undefined): void {
-  if (timeoutSecs !== undefined && (isNaN(timeoutSecs) || timeoutSecs <= 0)) {
-    const value = getTimeoutArg(args) ?? '';
-    throw new ClientError(
-      `Invalid --timeout value: "${value}". Must be a positive number (seconds).`
-    );
-  }
+function assertValidTimeout(args: string[]): void {
+  const value = getTimeoutArg(args);
+  if (value !== undefined) parseTimeoutSecs(value);
 }
 
 /**
@@ -1808,7 +1917,7 @@ async function handleSessionCommands(session: string, rawArgs: string[]): Promis
   const argsSlice = args.slice(2);
   if (!hasSubcommand(args) && !argsSlice.includes('--help') && !argsSlice.includes('-h')) {
     const options = extractOptions(args);
-    assertValidTimeout(args, options.timeoutSecs);
+    assertValidTimeout(args);
     if (options.verbose) setVerbose(true);
     if (options.json) setJsonMode(true);
 
@@ -1826,7 +1935,7 @@ async function handleSessionCommands(session: string, rawArgs: string[]): Promis
   const toolHelpName = extractToolsCallHelpTarget(args);
   if (toolHelpName) {
     const options = extractOptions(args);
-    assertValidTimeout(args, options.timeoutSecs);
+    assertValidTimeout(args);
     if (options.verbose) setVerbose(true);
     if (options.json) setJsonMode(true);
     await tools.getTool(session, toolHelpName, {

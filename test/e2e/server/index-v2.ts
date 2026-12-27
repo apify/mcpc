@@ -15,6 +15,8 @@
  *                 unsupported-protocol-version error, proving that clients
  *                 talk pure 2026-07-28 to this server
  *     stateless - serve 2025-era requests statelessly (no session IDs)
+ *   WITH_EVENTS - declare the io.modelcontextprotocol/events extension with the event
+ *                 types of events.ts, driven by the emit-event and forget-events controls
  *   NO_TASKS    - withhold the io.modelcontextprotocol/tasks extension, so
  *                 --task/--detach must refuse and slow-task runs synchronously
  *
@@ -37,7 +39,7 @@
  */
 
 import {
-  Server,
+  McpServer,
   createMcpHandler,
   ProtocolError,
   MissingRequiredClientCapabilityError,
@@ -64,6 +66,7 @@ import {
   completeTestArgument,
   handleOAuthEndpoints,
 } from './fixtures.js';
+import { createTestEvents } from './events.js';
 
 // Configuration from environment (same variables as index.ts)
 const PORT = parseInt(process.env.PORT || '13456', 10);
@@ -80,6 +83,7 @@ const NO_PROMPTS = process.env.NO_PROMPTS === 'true';
 const NO_TASKS = process.env.NO_TASKS === 'true';
 const NO_COMPLETIONS = process.env.NO_COMPLETIONS === 'true';
 const WITH_SKILLS = process.env.WITH_SKILLS === 'true';
+const testEvents = process.env.WITH_EVENTS === 'true' ? createTestEvents() : undefined;
 const WITH_OTHER_EXTENSIONS = process.env.WITH_OTHER_EXTENSIONS === 'true';
 const SKILLS_TAMPER = process.env.SKILLS_TAMPER;
 const WITH_OAUTH = process.env.WITH_OAUTH === 'true';
@@ -321,7 +325,7 @@ function shouldFail(): boolean {
 // request (the stateless 2026-07-28 serving model), so it must be cheap and
 // all mutable state must live at module level. `ctx` carries the HTTP request
 // the instance serves, when it is created for one.
-function createTestServer(ctx?: McpRequestContext): Server {
+function createTestServer(ctx?: McpRequestContext): McpServer {
   // Build capabilities based on env config. No `tasks` capability: the
   // 2025-11-25 experimental tasks moved to the io.modelcontextprotocol/tasks
   // extension in 2026-07-28, declared under `extensions` below.
@@ -366,7 +370,8 @@ function createTestServer(ctx?: McpRequestContext): Server {
     };
   }
 
-  const server = new Server(
+  // Only McpServer takes extensions; everything else is registered on the server inside it
+  const mcpServer = new McpServer(
     {
       name: 'e2e-test-server',
       version: '2.0.0',
@@ -375,10 +380,12 @@ function createTestServer(ctx?: McpRequestContext): Server {
     },
     {
       capabilities,
+      ...(testEvents && { extensions: [testEvents.extension] }),
       instructions:
         'E2E test server for mcpc. Provides sample tools, resources, and prompts for testing.',
     }
   );
+  const { server } = mcpServer;
 
   // Tools (only register handlers if capability is enabled)
   if (!NO_TOOLS) {
@@ -641,7 +648,7 @@ function createTestServer(ctx?: McpRequestContext): Server {
     });
   }
 
-  return server;
+  return mcpServer;
 }
 
 // Create HTTP server with the MCP handler and control endpoints
@@ -754,6 +761,23 @@ async function main() {
           res.end(JSON.stringify({ counter: counterValue }));
           return;
         }
+
+        case 'emit-event': {
+          const emitted = testEvents?.emit(
+            url.searchParams.get('type') ?? '',
+            JSON.parse(url.searchParams.get('data') ?? '{}'),
+            Number(url.searchParams.get('ageMillis') ?? 0)
+          );
+          res.writeHead(emitted ? 200 : 404);
+          res.end(emitted ? 'Event emitted' : 'Unknown event type');
+          return;
+        }
+
+        case 'forget-events':
+          testEvents?.forgetOldEvents();
+          res.writeHead(200);
+          res.end('Old events forgotten');
+          return;
 
         case 'notify-resource-updated': {
           // Publish resources/updated for an arbitrary URI. Unlike the v1

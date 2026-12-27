@@ -77,7 +77,14 @@ import { createIdJagProvider } from '../lib/auth/id-jag.js';
 import type { Tool, Resource, Prompt } from '@modelcontextprotocol/client';
 import { ResourceSyncManager } from './resource-sync.js';
 import { isModernProtocolVersion } from '../core/protocol.js';
-import type { AnyTask, DetachedToolCall, TaskUpdate, TasksPage } from '../lib/types.js';
+import type {
+  AnyTask,
+  DetachedToolCall,
+  EventsRequest,
+  TaskUpdate,
+  TasksPage,
+} from '../lib/types.js';
+import { once } from 'events';
 import { createRequire } from 'module';
 const { version: mcpcVersion } = createRequire(import.meta.url)('../../package.json') as {
   version: string;
@@ -1801,6 +1808,21 @@ class BridgeProcess {
           break;
         }
 
+        case 'listEvents':
+          result = await this.client.listEvents();
+          break;
+
+        case 'pollEvents': {
+          const { client } = this;
+          const params = message.params as EventsRequest & { wait?: boolean };
+          result = await this.whileConnected(socket, (signal) => client.pollEvents(params, signal));
+          break;
+        }
+
+        case 'streamEvents':
+          await this.streamEvents(this.client, socket, message);
+          break;
+
         case 'readResourceDirectory': {
           const params = message.params as { uri: string; cursor?: string };
           result = await this.client.readResourceDirectory(params.uri, params.cursor);
@@ -1909,6 +1931,49 @@ class BridgeProcess {
 
       this.sendError(socket, error as Error, message.id);
     }
+  }
+
+  /** Run `operation` with a signal that aborts when the CLI on `socket` goes away. */
+  private async whileConnected<T>(
+    socket: Socket,
+    operation: (signal: AbortSignal) => Promise<T>
+  ): Promise<T> {
+    const disconnected = new AbortController();
+    const abort = (): void => disconnected.abort();
+    if (socket.destroyed) abort();
+    socket.once('close', abort);
+    try {
+      return await operation(disconnected.signal);
+    } finally {
+      socket.removeListener('close', abort);
+    }
+  }
+
+  /**
+   * Pass events on to the CLI until it disconnects, which is how it stops a stream, or the
+   * server ends the subscription, which is an error.
+   */
+  private async streamEvents(
+    client: McpClient,
+    socket: Socket,
+    message: IpcMessage
+  ): Promise<void> {
+    const { id } = message;
+    if (!id) throw new ClientError('Missing id in streamEvents request');
+
+    await this.whileConnected(socket, (signal) =>
+      client.streamEvents(
+        message.params as EventsRequest,
+        async (streamUpdate) => {
+          if (signal.aborted) return;
+          this.sendResponse(socket, { type: 'stream-update', id, streamUpdate });
+          // Let a slow reader hold back the server instead of filling this process's memory
+          if (socket.writableNeedDrain) await once(socket, 'drain', { signal }).catch(() => {});
+        },
+        signal
+      )
+    );
+    logger.debug('Event stream stopped, the CLI disconnected');
   }
 
   // --- Task record (stored in sessions.json) ---

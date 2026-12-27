@@ -24,6 +24,7 @@ const REFUSED_METHODS: Readonly<Record<string, string>> = {
   'tasks/cancel': 'Use "mcpc @session tasks-cancel" instead',
   'resources/subscribe': 'Use "mcpc @session resources-subscribe" instead',
   'resources/unsubscribe': 'Use "mcpc @session resources-unsubscribe" instead',
+  'events/stream': 'Use "mcpc @session events-stream" instead',
   'logging/setlevel': 'Use "mcpc @session logging-set-level" instead',
   'tasks/update': 'It answers a request for user input, which mcpc does not do',
   initialize:

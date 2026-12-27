@@ -35,6 +35,7 @@ import type {
   ListResourceTemplatesResult,
   Task,
 } from '@modelcontextprotocol/client';
+import type { EventDescriptor, EventOccurrence } from '@modelcontextprotocol/core/ext/events';
 import type { JsonRpcErrorObject } from './errors.js';
 
 /**
@@ -392,7 +393,13 @@ export interface IdJagCredentials {
  * IPC message types for CLI-bridge communication
  */
 export type IpcMessageType =
-  'request' | 'response' | 'shutdown' | 'task-update' | 'set-auth-credentials' | 'set-x402-wallet';
+  | 'request'
+  | 'response'
+  | 'shutdown'
+  | 'task-update'
+  | 'stream-update'
+  | 'set-auth-credentials'
+  | 'set-x402-wallet';
 
 /**
  * Auth credentials sent from CLI to bridge via IPC
@@ -619,6 +626,35 @@ export interface ReadResourceDirectoryResult {
   cacheScope?: string;
 }
 
+// Events extension (`io.modelcontextprotocol/events`)
+export type { EventDescriptor, EventOccurrence };
+
+/** Which events to get: the parameters `events-poll` and `events-stream` share. */
+export interface EventsRequest {
+  /** Event type, as listed by `events/list`. */
+  name: string;
+  arguments?: Record<string, unknown>;
+  /** Continue after this point; without it, only events from now on count. */
+  cursor?: string;
+  /** With `cursor`: skip events older than this. */
+  maxAgeMs?: number;
+}
+
+/** The events that arrived since the cursor, and the cursor to continue from. */
+export interface PollEventsOutcome {
+  events: EventOccurrence[];
+  /** Null when the event type cannot replay past events, so there is nothing to continue from. */
+  cursor: string | null;
+  /** The server no longer had some of the events after the given cursor. */
+  truncated?: true;
+}
+
+/** What happens on an open event stream, in order. */
+export type EventStreamUpdate =
+  | { type: 'active' } // Subscribed: events from now on (or from the cursor) will arrive
+  | { type: 'event'; event: EventOccurrence }
+  | { type: 'gap' }; // Some events before the next one may have been lost
+
 /**
  * IPC message structure
  */
@@ -630,6 +666,7 @@ export interface IpcMessage {
   timeoutSecs?: number; // Per-request timeout in seconds (overrides default)
   result?: unknown; // Response result
   taskUpdate?: TaskUpdate; // Task progress update (for type='task-update')
+  streamUpdate?: EventStreamUpdate; // Event stream progress (for type='stream-update')
   authCredentials?: AuthCredentials; // Auth credentials (for type='set-auth-credentials')
   x402Wallet?: X402WalletCredentials; // x402 wallet (for type='set-x402-wallet')
   error?: {
@@ -783,6 +820,26 @@ export interface IMcpClient {
   listSkills(cursor?: string): Promise<ListSkillsResult>;
   getSkill(uri: string): Promise<GetSkillResult>;
   readResourceDirectory(uri: string, cursor?: string): Promise<ReadResourceDirectoryResult>;
+  /**
+   * Events extension (`io.modelcontextprotocol/events`). Requires the server to declare it
+   * on a 2026-07-28+ connection. Both ways of getting events work whether the server offers
+   * polling, a push stream, or both.
+   */
+  listEvents(): Promise<EventDescriptor[]>;
+  /**
+   * The events that arrived since `cursor`. With `wait`, holds on until there is at least
+   * one or the request timeout runs out.
+   */
+  pollEvents(request: EventsRequest & { wait?: boolean }): Promise<PollEventsOutcome>;
+  /**
+   * Report events as they arrive until `signal` aborts (resolves) or the server ends the
+   * subscription (rejects).
+   */
+  streamEvents(
+    request: EventsRequest,
+    onUpdate: (update: EventStreamUpdate) => void | Promise<void>,
+    signal: AbortSignal
+  ): Promise<void>;
   listPrompts(cursor?: string): Promise<ListPromptsResult>;
   getPrompt(name: string, args?: Record<string, string>): Promise<GetPromptResult>;
   /**

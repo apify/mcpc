@@ -5,6 +5,7 @@
 import { isIPv6 } from 'net';
 import { ClientError } from '../lib/index.js';
 import { setOwnProperty } from '../lib/own-property.js';
+import { parseDurationSecs } from '../lib/duration.js';
 import { X402_SCHEME_PREFERENCES } from '../lib/types.js';
 
 /**
@@ -117,6 +118,8 @@ const OPTIONS_WITH_VALUES = [
   '--output',
   '--amount',
   '--expiry',
+  '--cursor',
+  '--max-age',
 ];
 
 // Global options recognized before the first command token.
@@ -167,6 +170,10 @@ export const KNOWN_SESSION_COMMANDS = [
   'resources-directory-read',
   'skills-list',
   'skills-get',
+  'events-list',
+  'events-get',
+  'events-poll',
+  'events-stream',
   'prompts-list',
   'prompts-get',
   'completion-complete',
@@ -235,6 +242,7 @@ export function suggestCommand(
     resources: 'resources-list',
     prompts: 'prompts-list',
     skills: 'skills-list',
+    events: 'events-list',
     tasks: 'tasks-list',
   };
   const prefixSuggestion = prefixSuggestions[normalized];
@@ -387,14 +395,9 @@ export function validateArgValues(args: string[]): void {
       break;
     }
 
-    // Validate --timeout is a number
+    // Validate --timeout is a duration
     if (arg === '--timeout' && nextArg) {
-      const timeoutSecs = parseInt(nextArg, 10);
-      if (isNaN(timeoutSecs) || timeoutSecs <= 0) {
-        throw new ClientError(
-          `Invalid --timeout value: "${nextArg}". Must be a positive number (seconds).`
-        );
-      }
+      parseTimeoutSecs(nextArg);
     }
 
     // Validate --proxy format (but don't parse yet, just check basic format)
@@ -406,6 +409,26 @@ export function validateArgValues(args: string[]): void {
       }
     }
   }
+}
+
+/** Longest `--timeout`: a timer set further ahead (2^31 ms) would fire at once instead. */
+const MAX_TIMEOUT_SECS = 24 * 24 * 60 * 60;
+
+/**
+ * Parse the value of `--timeout`: seconds, or a duration such as `5m` or `1h`.
+ * @throws ClientError if it is not a positive duration
+ */
+export function parseTimeoutSecs(value: string): number {
+  const timeoutSecs = parseDurationSecs(value);
+  if (timeoutSecs === null || timeoutSecs <= 0) {
+    throw new ClientError(
+      `Invalid --timeout value: "${value}". Must be a positive number of seconds, or a duration like 30s, 5m or 1h.`
+    );
+  }
+  if (timeoutSecs > MAX_TIMEOUT_SECS) {
+    throw new ClientError(`Invalid --timeout value: "${value}". The longest timeout is 24d.`);
+  }
+  return timeoutSecs;
 }
 
 /**
@@ -437,9 +460,10 @@ export function extractOptions(args: string[]): {
     json: args.includes('--json') || args.includes('-j') || getJsonFromEnv(),
   };
 
-  // Extract --timeout (value is in seconds)
+  // Extract --timeout (seconds or a duration like 5m; NaN when invalid)
   const timeoutValue = getTimeoutArg(args);
-  const timeoutSecs = timeoutValue !== undefined ? parseInt(timeoutValue, 10) : undefined;
+  const timeoutSecs =
+    timeoutValue !== undefined ? (parseDurationSecs(timeoutValue) ?? NaN) : undefined;
 
   // Extract --profile
   const profileIndex = args.findIndex((arg) => arg === '--profile');

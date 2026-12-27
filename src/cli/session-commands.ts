@@ -10,6 +10,7 @@ import type { ServerDetails } from '../lib/types.js';
 import { isModernProtocolVersion } from '../core/protocol.js';
 import {
   declaredExtensionSettings,
+  EVENTS_EXTENSION_KEY,
   SKILLS_EXTENSION_KEY,
   TASKS_EXTENSION_KEY,
 } from '../core/extensions.js';
@@ -49,6 +50,12 @@ export function isSessionCommandSupported(
         isModern &&
         declaredExtensionSettings(capabilities, SKILLS_EXTENSION_KEY)?.directoryRead === true
       );
+
+    case 'events-list':
+    case 'events-get':
+    case 'events-poll':
+    case 'events-stream':
+      return isModern && !!declaredExtensionSettings(capabilities, EVENTS_EXTENSION_KEY);
 
     case 'prompts-list':
     case 'prompts-get':

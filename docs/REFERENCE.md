@@ -43,6 +43,10 @@ New to mcpc? Start with the [README](../README.md), or run `mcpc help --skill` f
   - [`mcpc @<session> resources-directory-read`](#mcpc-session-resources-directory-read)
   - [`mcpc @<session> skills-list`](#mcpc-session-skills-list)
   - [`mcpc @<session> skills-get`](#mcpc-session-skills-get)
+  - [`mcpc @<session> events-list`](#mcpc-session-events-list)
+  - [`mcpc @<session> events-get`](#mcpc-session-events-get)
+  - [`mcpc @<session> events-poll`](#mcpc-session-events-poll)
+  - [`mcpc @<session> events-stream`](#mcpc-session-events-stream)
   - [`mcpc @<session> logging-set-level`](#mcpc-session-logging-set-level)
   - [`mcpc @<session> ping`](#mcpc-session-ping)
   - [`mcpc @<session> server-discover`](#mcpc-session-server-discover)
@@ -71,7 +75,7 @@ Options:
   --json                         Output in JSON format for scripting
   --verbose                      Enable debug logging
   --profile <name>               OAuth profile for the server ("default" if not provided)
-  --timeout <seconds>            Request timeout in seconds (default: 60)
+  --timeout <time>               Request timeout, in seconds or like 5m (default: 60)
   --max-chars <n>                Truncate output to n characters (ignored in --json mode)
   --insecure                     Skip TLS certificate verification (for self-signed certs)
   -v, --version                  Output the version number
@@ -98,6 +102,10 @@ MCP session commands (after connecting):
   <@session> resources-directory-read <uri>
   <@session> skills-list
   <@session> skills-get <skill> [file] [--raw]
+  <@session> events-list [--full]
+  <@session> events-get <name>
+  <@session> events-poll <name> [arg:=val ... | <json>] [--cursor <cursor>] [--wait]
+  <@session> events-stream <name> [arg:=val ... | <json>] [--cursor <cursor>]
   <@session> logging-set-level <level>
   <@session> ping
   <@session> server-discover
@@ -492,7 +500,7 @@ Options:
   --json                                Output in JSON format for scripting and code mode
   --verbose                             Enable debug logging
   --profile <name>                      OAuth profile override
-  --timeout <seconds>                   Request timeout in seconds (default: 60)
+  --timeout <time>                      Request timeout, in seconds or like 5m (default: 60)
   --max-chars <n>                       Truncate output to n characters (ignored in --json mode)
   --insecure                            Skip TLS certificate verification (for self-signed certs)
   -h, --help                            Display help
@@ -516,6 +524,10 @@ Commands:
   skills-list                           List the agent skills the server serves.
   skills-get <skill> [file]             Read a skill's SKILL.md, or one of its files (see below).
   resources-directory-read <uri>        List a directory resource's direct children.
+  events-list                           List the event types the server publishes.
+  events-get <name>                     Show the arguments and payload of an event type.
+  events-poll <name> [args...]          Get the events since a cursor, then exit.
+  events-stream <name> [args...]        Print events as they arrive, until stopped.
   prompts-list                          List all MCP prompts.
   prompts-get <name> [args...]          Get an MCP prompt with arguments.
   completion-complete <type> <ref> ...  Suggest values for a prompt or template argument.
@@ -1039,6 +1051,115 @@ JSON output (--json):
   The skill entry plus the content that was read:
   `{ skill: { uri, frontmatter, resources }, contents: [{ uri, mimeType?, text? | blob? }] }`
   Schema: https://github.com/modelcontextprotocol/ext-skills/blob/main/specification/beta/skills.mdx
+```
+
+### `mcpc @<session> events-list`
+
+```text
+Usage: mcpc @<session> events-list [options]
+
+List the event types the server publishes.
+
+Options:
+  --full  Show arguments and payload of every event type
+  --json  Output in JSON format
+
+Notes:
+  Events need a 2026-07-28 connection and a server that declares the events
+  extension (shown by: mcpc @<session>).
+
+JSON output (--json):
+  Array of `EventDescriptor` objects, as the server sent them:
+  `[{ name, description?, delivery: [...], inputSchema, payloadSchema }, ...]`
+```
+
+### `mcpc @<session> events-get`
+
+```text
+Usage: mcpc @<session> events-get [options] <name>
+
+Show the arguments and payload of an event type.
+
+Options:
+  --json  Output in JSON format
+
+JSON output (--json):
+  `EventDescriptor` object, as the server sent it:
+  `{ name, description?, delivery: [...], inputSchema, payloadSchema }`
+```
+
+### `mcpc @<session> events-poll`
+
+```text
+Usage: mcpc @<session> events-poll [options] <name> [args...]
+
+Get the events since a cursor, then exit.
+
+Options:
+  --cursor <cursor>  Continue after this point (see below)
+  --max-age <time>   With --cursor, skip events older than e.g. 90 or 5m
+  --wait             Wait until at least one event arrives
+  --json             Output in JSON format
+
+Arguments:
+  key:=value pairs    mcpc @<session> events-poll build.finished branch:=main
+  Inline JSON         mcpc @<session> events-poll build.finished '{"branch":"main"}'
+
+  `mcpc @<session> events-get <name>` shows what an event type accepts. Unlike in
+  tools-call, arguments are never read from stdin.
+
+Notes:
+  Without --cursor, there are no events yet, only a cursor that marks the current
+  point. Pass the cursor of each answer to the next call to get every event once.
+  With --wait, the command ends with no events once --timeout runs out (default: 60
+  seconds). That is not an error.
+  A null cursor means that the server keeps no past events of this type, so events
+  between two polls are lost. Use events-stream to get them all.
+
+Examples:
+  mcpc @<session> events-poll build.finished --wait --timeout 10m
+  cursor=$(mcpc @<session> events-poll build.finished --json | jq -r .cursor)
+  mcpc @<session> events-poll build.finished --cursor "$cursor" --max-age 1h
+
+JSON output (--json):
+  Object with the events and the cursor for the next call. `truncated: true` means that
+  the server no longer had some events after the given cursor:
+  `{ events: [{ eventId, name, timestamp, data }, ...], cursor: string | null, truncated? }`
+```
+
+### `mcpc @<session> events-stream`
+
+```text
+Usage: mcpc @<session> events-stream [options] <name> [args...]
+
+Print events as they arrive, until stopped.
+
+Options:
+  --cursor <cursor>  Start after this point instead of now
+  --max-age <time>   With --cursor, skip events older than e.g. 90 or 5m
+  --json             Output in JSON format
+
+Arguments:
+  key:=value pairs    mcpc @<session> events-stream build.finished branch:=main
+  Inline JSON         mcpc @<session> events-stream build.finished '{"branch":"main"}'
+
+  `mcpc @<session> events-get <name>` shows what an event type accepts. Unlike in
+  tools-call, arguments are never read from stdin.
+
+Notes:
+  Runs until Ctrl+C, or until --timeout if you set it: there is no default limit here.
+  Both end with exit code 0. It is an error when the server ends the subscription.
+  Only events go to stdout, one per line. Interrupted connections are restored.
+  To continue later, pass the cursor of the last event to --cursor. An event or two may
+  then come again, so skip the `eventId`s you have already seen.
+
+Examples:
+  mcpc @<session> events-stream build.finished branch:=main
+  mcpc @<session> events-stream build.finished --json --timeout 8h >> builds.jsonl
+
+JSON output (--json):
+  One `EventOccurrence` object per line (JSON Lines):
+  `{ eventId, name, timestamp, data, cursor: string | null }`
 ```
 
 ### `mcpc @<session> logging-set-level`

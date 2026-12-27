@@ -154,6 +154,7 @@ mcpc/
   - Completions: `completion-complete` (argument suggestions for prompts and resource templates)
   - Tasks: `tasks-list`, `tasks-get`, `tasks-result`, `tasks-cancel`
   - Skills: `skills-list`, `skills-get` (io.modelcontextprotocol/skills extension, 2026-07-28+)
+  - Events: `events-list`, `events-get`, `events-poll`, `events-stream` (io.modelcontextprotocol/events extension, 2026-07-28+)
   - Raw requests: `request <method>` (any JSON-RPC request, result printed verbatim; methods that act or change state and have their own command, plus connection-level ones, are refused by `src/core/raw-request.ts`)
   - Other: `grep`, `logs`, `ping`, `logging-set-level`, `restart`, `close`, `help`
 - `mcpc connect <server> @<name>` - Create a named persistent session (also bulk: `mcpc connect <file>` for all config entries, `mcpc connect` for auto-discovered configs; `--proxy` exposes the session as a local MCP HTTP server)
@@ -337,6 +338,8 @@ When making changes, follow these rules to maintain the security posture:
 3. Client sends `initialized` notification to activate session
 
 **Era-dependent behavior in mcpc:** `ping` maps to `server/discover` on modern connections; `logging-set-level` is 2025-11-25-only; `resources-subscribe` uses `subscriptions/listen` on modern connections and `resources/subscribe` on legacy ones. The task commands speak the 2025-11-25 core tasks feature on legacy connections and the `io.modelcontextprotocol/tasks` extension on modern ones. SDK 2.6.0 ships an experimental client API for the extension (`client/ext/tasks`), which mcpc has not adopted yet; the base client lets `tasks/get` and `tasks/cancel` through its era gate when issued via `client.request()` with an explicit result schema and sets their `Mcp-Name` header, so mcpc issues them itself with the validators in `src/core/tasks-schema.ts`. The one thing the SDK still rejects, a `tools/call` answered with `resultType: "task"`, is rewritten before it decodes it by `src/core/tasks-result-shim.ts`, installed through the SDK client's `_onresponse` hook (read its header before touching task code; it is the one module to delete when mcpc adopts `client/ext/tasks`). Under the extension task creation is the server's decision, so `tools-call` handles a task answer even without `--task`, `--detach` may return the tool result, and `tasks-list` shows the tasks the session created (there is no `tasks/list`).
+
+**Events:** the protocol work is the SDK's (`client/ext/events`), which also declares the extension, so it must stay out of `clientExtensionDeclarations()`. `src/core/events.ts` builds `events-poll` and `events-stream` on its `subscribe()` so that both work with any event type the server serves by polling or by push. Never make the user choose or know the delivery mode: help, output and hints mention it only for types mcpc cannot receive. `subscribe()` does not reject when its first request fails, it reports the error to the client's `onerror` and retries; `events.ts` turns that into an error, so that an unreachable server never looks like "no new events".
 
 **One server-details shape for both eras:** `ServerDetails` (`src/lib/types.ts`) reconciles `InitializeResult` and `DiscoverResult` — the fields both carry (`protocolVersion`, `capabilities`, `serverInfo`, `instructions`) plus the discover-only `supportedVersions` and `_meta`, which are absent on legacy connections. It is what `mcpc connect --json`, `mcpc @session --json` and `restart --json` print, and what the bridge persists in `sessions.json` (so a resumed session, which skips the handshake, can still report all of it). Never fabricate an era's missing field — a legacy connection has no `supportedVersions` because the server never advertised one.
 
@@ -750,6 +753,7 @@ Bridge logs location: `~/.mcpc/logs/bridge-<session>.log`
   - `completion-complete` (prompt argument and resource template variable suggestions)
   - `tasks-list`, `tasks-get`, `tasks-result`, `tasks-cancel`
   - `skills-list`, `skills-get` (skills extension: manifest-verified reads)
+  - `events-list`, `events-get`, `events-poll`, `events-stream` (events extension; webhook delivery is not supported yet)
   - Tasks extension (`io.modelcontextprotocol/tasks`, 2026-07-28): server-directed task creation on `tools-call`, `tasks/get` polling at the server's `pollIntervalMs`, cooperative `tasks/cancel`, the `Mcp-Name` routing header, and a per-session task record standing in for the missing `tasks/list`
   - `grep` (per-session and global), `logs` (with `--follow`)
   - `logging-set-level`

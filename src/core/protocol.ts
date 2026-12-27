@@ -9,7 +9,7 @@
  * against drift on SDK upgrades.
  */
 
-import { SKILLS_EXTENSION_KEY, TASKS_EXTENSION_KEY } from './extensions.js';
+import { EVENTS_EXTENSION_KEY, SKILLS_EXTENSION_KEY, TASKS_EXTENSION_KEY } from './extensions.js';
 
 /** Modern-era protocol revisions (2026-07-28 and later), newest first. */
 export const MODERN_PROTOCOL_VERSIONS: readonly string[] = ['2026-07-28'];
@@ -172,6 +172,30 @@ export function directoryReadUnavailableMessage(sessionName?: string): string {
     `This server does not support resources/directory/read (the ${SKILLS_EXTENSION_KEY} ` +
     `extension is declared without "directoryRead": true), so directories cannot be listed. ` +
     `Run "mcpc ${session} resources-list" to see the resources it serves`
+  );
+}
+
+/**
+ * Explain why event commands do not work on a legacy connection: the extension exists only
+ * on 2026-07-28 and later.
+ *
+ * Same no-trailing-period convention as the messages above.
+ */
+export function eventsUnavailableMessage(protocolVersion?: string, sessionName?: string): string {
+  const session = sessionName ?? '@session';
+  return (
+    `Events are not available on this connection: the ${EVENTS_EXTENSION_KEY} extension needs ` +
+    `MCP ${MODERN_PROTOCOL_VERSIONS[0]} or later, and this connection negotiated ` +
+    `${protocolVersion ?? 'an older version'}. Run "mcpc ${session}" to see what this server supports`
+  );
+}
+
+/** Explain that the server never declared the events extension, so it publishes no events. */
+export function eventsNotDeclaredMessage(sessionName?: string): string {
+  const session = sessionName ?? '@session';
+  return (
+    `This server does not declare the ${EVENTS_EXTENSION_KEY} extension, so it publishes no ` +
+    `events. Run "mcpc ${session}" to see what this server supports`
   );
 }
 

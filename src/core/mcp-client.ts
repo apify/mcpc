@@ -55,6 +55,7 @@ import {
 } from './tasks-schema.js';
 import { refusedRequestReason } from './raw-request.js';
 import { CreatedTaskShim } from './tasks-result-shim.js';
+import { EventsClient } from './events.js';
 import { createNoOpLogger, type Logger } from '../lib/logger.js';
 import {
   ClientError,
@@ -75,12 +76,15 @@ import {
   skillsUnavailableMessage,
   skillsNotDeclaredMessage,
   directoryReadUnavailableMessage,
+  eventsUnavailableMessage,
+  eventsNotDeclaredMessage,
   completionsNotDeclaredMessage,
   SERVER_INFO_META_KEY,
   SUPPORTED_PROTOCOL_VERSIONS,
 } from './protocol.js';
 import { getScopedRequestTimeout } from './request-timeout.js';
 import {
+  EVENTS_EXTENSION_KEY,
   SKILLS_EXTENSION_KEY,
   TASKS_EXTENSION_KEY,
   declaredExtensionSettings,
@@ -98,6 +102,10 @@ import type {
   ExtensionTask,
   TasksPage,
   DetachedToolCall,
+  EventDescriptor,
+  EventsRequest,
+  EventStreamUpdate,
+  PollEventsOutcome,
 } from '../lib/types.js';
 import type { JSONRPCResponse, Task } from '@modelcontextprotocol/client';
 
@@ -419,6 +427,8 @@ export class McpClient implements IMcpClient {
    * client's response path, which would otherwise reject it (see tasks-result-shim.ts).
    */
   private readonly tasksShim = new CreatedTaskShim();
+  /** The events extension, run by the SDK (see events.ts). */
+  private readonly events = new EventsClient(() => this.getRequestOptions().timeout);
 
   constructor(clientInfo: Implementation, options: McpClientOptions = {}) {
     this.logger = options.logger || createNoOpLogger();
@@ -430,6 +440,7 @@ export class McpClient implements IMcpClient {
       // The SDK walks every page itself when a list call carries no cursor; align
       // its cap with mcpc's own instead of its default of 64 pages.
       listMaxPages: MAX_PAGINATION_PAGES,
+      extensions: [this.events.extension],
       ...options,
       // Placed after the spread so a caller-supplied versionNegotiation never
       // overrides the protocolVersion pin (or the default auto negotiation).
@@ -438,6 +449,7 @@ export class McpClient implements IMcpClient {
 
     // Set up error handling
     this.client.onerror = (error) => {
+      this.events.noteError(error);
       // Ignore abort errors - these occur when connection is closed intentionally
       if (isShutdownError(error)) {
         this.logger.debug('Client aborted (expected during close)');
@@ -1245,6 +1257,45 @@ export class McpClient implements IMcpClient {
         originalError: error,
       });
     }
+  }
+
+  /** Refuse event traffic the server has not promised to serve, as for skills above. */
+  private assertEventsAvailable(): void {
+    if (this.getProtocolEra() !== 'modern') {
+      throw new ServerError(eventsUnavailableMessage(this.negotiatedProtocolVersion));
+    }
+    if (!declaredExtensionSettings(this.client.getServerCapabilities(), EVENTS_EXTENSION_KEY)) {
+      throw new ServerError(eventsNotDeclaredMessage());
+    }
+  }
+
+  /** List the event types the server publishes (`events/list`, all pages). */
+  async listEvents(): Promise<EventDescriptor[]> {
+    this.assertEventsAvailable();
+    const events = await this.events.list();
+    this.logger.debug(`Found ${events.length} event types`);
+    return events;
+  }
+
+  /** The events that arrived since a cursor, within the request timeout or until `signal` aborts. */
+  async pollEvents(
+    request: EventsRequest & { wait?: boolean },
+    signal?: AbortSignal
+  ): Promise<PollEventsOutcome> {
+    this.assertEventsAvailable();
+    const outcome = await this.events.poll(request, this.getRequestOptions().timeout, signal);
+    this.logger.debug(`Got ${outcome.events.length} ${request.name} events`);
+    return outcome;
+  }
+
+  /** Report events as they arrive, until `signal` aborts. */
+  async streamEvents(
+    request: EventsRequest,
+    onUpdate: (update: EventStreamUpdate) => void | Promise<void>,
+    signal: AbortSignal
+  ): Promise<void> {
+    this.assertEventsAvailable();
+    await this.events.stream(request, onUpdate, signal);
   }
 
   /**
