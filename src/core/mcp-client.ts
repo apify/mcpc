@@ -790,7 +790,7 @@ export class McpClient implements IMcpClient {
    * rejected login by them, and so does everything on older connections, where 404 means
    * the session has expired.
    */
-  private jsonRpcErrorOf(error: unknown): JsonRpcErrorObject | undefined {
+  jsonRpcErrorOf(error: unknown): JsonRpcErrorObject | undefined {
     let source: unknown;
     if (error instanceof ProtocolError) {
       source = error;

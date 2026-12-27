@@ -87,6 +87,17 @@ assert_success
 assert_json "$STDOUT" '.completion.values == ["formal"]'
 test_pass
 
+# Test: an error from the upstream server keeps its JSON-RPC code and message
+test_case "proxy passes on the server's JSON-RPC errors"
+run_mcpc --json "$SESSION_UPSTREAM" request prompts/get name:=missing
+assert_failure
+direct=$(echo "$STDERR" | jq -c .rpcError)
+assert_not_empty "$(echo "$direct" | jq '.code // empty')" "the server should answer with a JSON-RPC error"
+run_mcpc --json "$SESSION_DOWNSTREAM" request prompts/get name:=missing
+assert_failure
+assert_eq "$(echo "$STDERR" | jq -c .rpcError)" "$direct"
+test_pass
+
 # Test: tools-call works through proxy
 test_case "tools-call works via proxy"
 run_mcpc "$SESSION_DOWNSTREAM" tools-call echo 'message:=proxied message'
