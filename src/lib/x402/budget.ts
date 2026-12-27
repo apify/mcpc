@@ -55,11 +55,19 @@ export function parseX402BudgetUsd(value: string): number {
 }
 
 /**
- * A payment the session's budget does not cover. Unlike other signing failures, which fall
- * back to showing the server's payment request, this one is reported to the user as is: it
- * is the answer to "why was this not paid", and it says how to allow it.
+ * A payment mcpc decided not to make. Unlike other signing failures, which fall back to
+ * showing the server's payment request, this one is reported to the user as is: it is the
+ * answer to "why was this not paid".
  */
-export class X402BudgetError extends ClientError {
+export class X402PaymentRefusedError extends ClientError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'X402PaymentRefusedError';
+  }
+}
+
+/** A payment the session's budget does not cover. The message says how to allow it. */
+export class X402BudgetError extends X402PaymentRefusedError {
   constructor(message: string) {
     super(message);
     this.name = 'X402BudgetError';

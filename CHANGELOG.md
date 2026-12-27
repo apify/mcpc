@@ -12,6 +12,7 @@ Each version opens with a one-line summary, which also opens its GitHub release.
 ### Added
 
 - New `mcpc @session request <method>` command sends any JSON-RPC request, such as a vendor or draft method, and prints the server's result unchanged. Methods that need their own command (such as `tools/call`) or would disturb the session are refused.
+- An x402 session now refuses a payment when the server's DNS lists its payment addresses (TXT records at `_x402-payto.<domain>`) and the server asks for the money at a different one. Servers without such records are paid as before.
 
 ### Changed
 
