@@ -74,7 +74,7 @@
     "@modelcontextprotocol/conformance": "0.2.0",
     "@modelcontextprotocol/node": "2.1.3",
     "@modelcontextprotocol/server": "2.6.0",
-    "@modelcontextprotocol/server-filesystem": "2026.8.31",
+    "@modelcontextprotocol/server-filesystem": "1.0.0",
     "@types/node": "^26.6.12",
     "@types/proper-lockfile": "^4.1.4",
     "@types/qrcode-terminal": "^0.12.2",
