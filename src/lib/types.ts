@@ -35,6 +35,7 @@ import type {
   ListResourceTemplatesResult,
   Task,
 } from '@modelcontextprotocol/client';
+import type { JsonRpcErrorObject } from './errors.js';
 
 /**
  * A single resource template entry. The SDK v2 does not export this type directly,
@@ -634,7 +635,7 @@ export interface IpcMessage {
   error?: {
     code: number;
     message: string;
-    data?: unknown;
+    rpcError?: JsonRpcErrorObject; // The server's JSON-RPC error, for errors that carry it
   };
 }
 
@@ -754,6 +755,12 @@ export interface IMcpClient {
    * Unlike getServerDetails(), which reports the connection's handshake snapshot.
    */
   discover(): Promise<DiscoverResult>;
+  /**
+   * Send any JSON-RPC request and return the server's `result` exactly as received, with no
+   * validation. Methods that need a dedicated command are refused (see core/raw-request.ts);
+   * a JSON-RPC error answer is thrown as `RpcError`.
+   */
+  request(method: string, params?: Record<string, unknown>): Promise<unknown>;
   listTools(cursor?: string): Promise<ListToolsResult>;
   listAllTools(options?: { refreshCache?: boolean }): Promise<ListToolsResult>;
   callTool(

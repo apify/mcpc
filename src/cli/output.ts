@@ -35,6 +35,7 @@ import type { DecodedResourceContent } from '../lib/resource-content.js';
 import { extractAllTextContent } from './tool-result.js';
 import { getSession } from '../lib/sessions.js';
 import { getBridgeLogPath } from '../lib/log-reader.js';
+import { RpcError } from '../lib/errors.js';
 import { formatHostPort } from '../lib/utils.js';
 import { formatUsdc, usdToAtomic } from '../lib/x402/budget.js';
 import { isModernProtocolVersion, SERVER_INFO_META_KEY } from '../core/protocol.js';
@@ -1953,6 +1954,7 @@ export function formatJsonError(error: Error, code: number): string {
   return formatJson({
     error: error.message,
     code,
+    ...(error instanceof RpcError && { rpcError: error.rpcError }),
   });
 }
 

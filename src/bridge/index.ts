@@ -55,6 +55,7 @@ import {
 import {
   ClientError,
   ServerError,
+  RpcError,
   NetworkError,
   AuthError,
   isAuthenticationError,
@@ -1211,6 +1212,7 @@ class BridgeProcess {
     // transport-level errors (HTTP 401/403/404). The SDK's ProtocolError class (named
     // 'McpError' in SDK v1) indicates a JSON-RPC error response — these are
     // application-level and should be skipped.
+    if (error instanceof RpcError) return;
     if (error instanceof ServerError) {
       const originalError = (error.details as { originalError?: Error } | undefined)?.originalError;
       if (
@@ -1566,6 +1568,15 @@ class BridgeProcess {
         case 'discover':
           result = await this.client.discover();
           break;
+
+        case 'rawRequest': {
+          const params = message.params as {
+            method: string;
+            params?: Record<string, unknown>;
+          };
+          result = await this.client.request(params.method, params.params);
+          break;
+        }
 
         case 'listTools': {
           const cursor = message.params as string | undefined;
@@ -2056,6 +2067,7 @@ class BridgeProcess {
                 ? 4
                 : 2,
         message: error.message,
+        ...(error instanceof RpcError && { rpcError: error.rpcError }),
       },
     };
 

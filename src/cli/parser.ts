@@ -164,6 +164,7 @@ export const KNOWN_SESSION_COMMANDS = [
   'resources-subscribe',
   'resources-unsubscribe',
   'resources-templates-list',
+  'resources-directory-read',
   'skills-list',
   'skills-get',
   'prompts-list',
@@ -172,6 +173,7 @@ export const KNOWN_SESSION_COMMANDS = [
   'logging-set-level',
   'ping',
   'server-discover',
+  'request',
   'logs',
   'tasks-list',
   'tasks-get',
@@ -713,11 +715,11 @@ export async function readStdinArgs(): Promise<Record<string, unknown>> {
 }
 
 /**
- * Resolve a command's arguments the way `tools-call`, `prompts-get` and
- * `completion-complete` all do: positional `key:=value` pairs or one inline JSON
- * object win; otherwise piped stdin is read as JSON; otherwise there are none.
+ * Resolve a command's arguments the way `tools-call`, `prompts-get`,
+ * `completion-complete` and `request` all do: positional `key:=value` pairs or one
+ * inline JSON object win; otherwise piped stdin is read as JSON; otherwise there are none.
  *
- * Single home for the rule so the three commands cannot drift apart.
+ * Single home for the rule so these commands cannot drift apart.
  */
 export async function readCommandArgs(
   args: string[] | undefined

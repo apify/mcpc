@@ -293,6 +293,8 @@ mcpc @apify logs                          # bridge log; -n <N>, --follow, --sinc
 mcpc @apify ping                          # round-trip health check
 mcpc @apify server-discover               # what the server advertises now (2026-07-28 only;
                                           # on older servers use mcpc @apify instead)
+mcpc @apify request <method> arg:=value    # any JSON-RPC request, raw result; only for vendor/draft methods
+                                          # without a command (tools/call etc. are refused)
 mcpc @apify logging-set-level debug       # deprecated; 2025-11-25 servers only, will be removed
 mcpc clean                                # tidy stale sessions/logs (also: mcpc clean all)
 ```
