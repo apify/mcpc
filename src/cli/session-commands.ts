@@ -55,6 +55,8 @@ export function isSessionCommandSupported(
     case 'events-get':
     case 'events-poll':
     case 'events-stream':
+    case 'events-subscribe':
+    case 'events-unsubscribe':
       return isModern && !!declaredExtensionSettings(capabilities, EVENTS_EXTENSION_KEY);
 
     case 'prompts-list':

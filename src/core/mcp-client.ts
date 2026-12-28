@@ -106,6 +106,9 @@ import type {
   EventsRequest,
   EventStreamUpdate,
   PollEventsOutcome,
+  SubscribeEventsRequest,
+  SubscribeEventsResult,
+  WebhookTarget,
 } from '../lib/types.js';
 import type { JSONRPCResponse, Task } from '@modelcontextprotocol/client';
 
@@ -1296,6 +1299,18 @@ export class McpClient implements IMcpClient {
   ): Promise<void> {
     this.assertEventsAvailable();
     await this.events.stream(request, onUpdate, signal);
+  }
+
+  /** Have the server send events to a webhook (`events/subscribe`). */
+  async subscribeEvents(request: SubscribeEventsRequest): Promise<SubscribeEventsResult> {
+    this.assertEventsAvailable();
+    return await this.events.subscribe(request);
+  }
+
+  /** Remove a webhook subscription (`events/unsubscribe`). */
+  async unsubscribeEvents(target: WebhookTarget): Promise<void> {
+    this.assertEventsAvailable();
+    await this.events.unsubscribe(target);
   }
 
   /**

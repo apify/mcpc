@@ -496,6 +496,8 @@ ${chalk.bold('MCP session commands (after connecting):')}
   <@session> ${theme.cyan('events-get')} <name>
   <@session> ${theme.cyan('events-poll')} <name> [arg:=val ... | <json>] [--cursor <cursor>] [--wait]
   <@session> ${theme.cyan('events-stream')} <name> [arg:=val ... | <json>] [--cursor <cursor>]
+  <@session> ${theme.cyan('events-subscribe')} <name> <url> [arg:=val ... | <json>] --secret <secret>
+  <@session> ${theme.cyan('events-unsubscribe')} <name> <url> [arg:=val ... | <json>]
   <@session> ${theme.cyan('logging-set-level')} <level>
   <@session> ${theme.cyan('ping')}
   <@session> ${theme.cyan('server-discover')}
@@ -1500,7 +1502,8 @@ ${jsonHelp(
       `
 ${chalk.bold('Notes:')}
   Events need a 2026-07-28 connection and a server that declares the events
-  extension (shown by: mcpc ${session}).
+  extension (shown by: mcpc ${session}). The server can send the types marked [webhook]
+  to a webhook of yours, see: mcpc ${session} events-subscribe --help
 ${jsonHelp(
   'Array of `EventDescriptor` objects, as the server sent them',
   '`[{ name, description?, delivery: [...], inputSchema, payloadSchema }, ...]`'
@@ -1524,14 +1527,17 @@ ${jsonHelp(
       await events.getEvent(session, name, getOptionsFromCommand(command));
     });
 
-  const eventsArgumentsHelp = (command: string): string => `
+  const eventsArgumentsHelp = (command: string, url = ''): string => {
+    const words = ['build.finished', url].filter(Boolean).join(' ');
+    return `
 ${chalk.bold('Arguments:')}
-  key:=value pairs    mcpc ${session} ${command} build.finished branch:=main
-  Inline JSON         mcpc ${session} ${command} build.finished '{"branch":"main"}'
+  key:=value pairs    mcpc ${session} ${command} ${words} branch:=main
+  Inline JSON         mcpc ${session} ${command} ${words} '{"branch":"main"}'
 
   \`mcpc ${session} events-get <name>\` shows what an event type accepts. Unlike in
   tools-call, arguments are never read from stdin.
 `;
+  };
 
   program
     .command('events-poll <name> [args...]')
@@ -1598,6 +1604,69 @@ ${jsonHelp(
         args,
         cursor: opts.cursor,
         maxAge: opts.maxAge,
+        ...getOptionsFromCommand(command),
+      });
+    });
+
+  program
+    .command('events-subscribe <name> <url> [args...]')
+    .description('Send events to your webhook, or renew it.')
+    .option('--secret <secret>', 'Signs what the server sends (required, see below)')
+    .option('--ttl <time>', 'How long to send, e.g. 1h, or "none" for no end')
+    .option('--cursor <cursor>', 'Start after this point instead of now')
+    .option('--max-age <time>', 'With --cursor, skip events older than e.g. 90 or 5m')
+    .addHelpText(
+      'after',
+      `${eventsArgumentsHelp('events-subscribe', 'https://example.com/hook')}
+${chalk.bold('Webhook:')}
+  <url> is a receiver of your own that the server can reach. mcpc only registers it.
+  The server sends HTTPS requests signed with --secret (see standardwebhooks.com). Give
+  the secret to the receiver first: the server may check it right away, by a signed
+  request with \`{ type: "verification", challenge }\` that the receiver has to answer with
+  \`{ "challenge": "..." }\`. To make a secret, run: echo "whsec_$(openssl rand -base64 32)"
+
+${chalk.bold('Notes:')}
+  Works with the event types marked [webhook] in events-list. Servers offer webhooks
+  only to clients that authenticate.
+  The server decides when the subscription expires (\`refreshBefore\`), --ttl is only a
+  suggestion. Run the same command again before that to renew it, with --cursor set to
+  the last cursor the webhook received to get what was missed if it did expire. mcpc
+  does not renew it, and closing the session does not end it.
+  A new --secret in the same command replaces the old one.
+
+${chalk.bold('Examples:')}
+  mcpc ${session} events-subscribe build.finished https://example.com/hook \\
+    branch:=main --secret "$WEBHOOK_SECRET" --ttl 1d
+${jsonHelp(
+  '`SubscribeEventsResult` object, as the server sent it',
+  '`{ id, refreshBefore: string | null, cursor: string | null, truncated?, deliveryStatus? }`'
+)}`
+    )
+    .action(async (name, url, args, opts, command) => {
+      await events.subscribeEvents(session, name, url, {
+        args,
+        secret: opts.secret,
+        ttl: opts.ttl,
+        cursor: opts.cursor,
+        maxAge: opts.maxAge,
+        ...getOptionsFromCommand(command),
+      });
+    });
+
+  program
+    .command('events-unsubscribe <name> <url> [args...]')
+    .description('Stop sending events to your webhook.')
+    .addHelpText(
+      'after',
+      `${eventsArgumentsHelp('events-unsubscribe', 'https://example.com/hook')}
+${chalk.bold('Notes:')}
+  Give the same name, URL and arguments as in events-subscribe. The subscriptions of
+  this session are listed by: mcpc ${session}
+${jsonHelp('`{ unsubscribed: true, name, arguments?, url }`')}`
+    )
+    .action(async (name, url, args, _options, command) => {
+      await events.unsubscribeEvents(session, name, url, {
+        args,
         ...getOptionsFromCommand(command),
       });
     });
@@ -1752,10 +1821,10 @@ ${chalk.bold('Notes:')}
   For vendor and draft methods that have no mcpc command, and for seeing exactly
   what a server answers. Prefer the dedicated commands for everything else: they
   fetch all pages, validate the result and format it.
-  Refused: tools/call, tasks/cancel, resources/subscribe, resources/unsubscribe and
-  logging/setLevel (use their mcpc commands), tasks/update, initialize,
-  subscriptions/listen, notifications/*, and core methods that the session's
-  protocol version does not have.
+  Refused: tools/call, tasks/cancel, resources/subscribe, resources/unsubscribe,
+  events/stream, events/subscribe, events/unsubscribe and logging/setLevel (use their
+  mcpc commands), tasks/update, initialize, subscriptions/listen, notifications/*, and
+  core methods that the session's protocol version does not have.
 ${jsonHelp(
   'The `result` object, exactly as the server sent it. A JSON-RPC error goes to stderr',
   '`{ error, code: 2, rpcError: { code, message, data? } }`'
@@ -1822,6 +1891,8 @@ ${jsonHelp(
  */
 const SESSION_COMMAND_LIST_TERMS: Record<string, string> = {
   'completion-complete': 'completion-complete <type> <ref> ...',
+  'events-subscribe': 'events-subscribe <name> <url> ...',
+  'events-unsubscribe': 'events-unsubscribe <name> <url> ...',
 };
 
 /**

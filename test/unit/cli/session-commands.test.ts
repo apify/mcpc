@@ -12,7 +12,14 @@ import {
 import type { ServerDetails } from '../../../src/lib/types.js';
 
 const ALWAYS = ['help', 'close', 'restart', 'ping', 'request', 'logs', 'grep'];
-const EVENTS = ['events-get', 'events-list', 'events-poll', 'events-stream'];
+const EVENTS = [
+  'events-get',
+  'events-list',
+  'events-poll',
+  'events-stream',
+  'events-subscribe',
+  'events-unsubscribe',
+];
 const TASKS = ['tasks-list', 'tasks-get', 'tasks-result', 'tasks-cancel'];
 
 function supported(protocolVersion: string, capabilities: ServerDetails['capabilities']): string[] {

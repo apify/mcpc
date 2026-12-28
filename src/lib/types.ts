@@ -35,7 +35,11 @@ import type {
   ListResourceTemplatesResult,
   Task,
 } from '@modelcontextprotocol/client';
-import type { EventDescriptor, EventOccurrence } from '@modelcontextprotocol/core/ext/events';
+import type {
+  EventDescriptor,
+  EventOccurrence,
+  SubscribeEventsResult,
+} from '@modelcontextprotocol/core/ext/events';
 import type { JsonRpcErrorObject } from './errors.js';
 
 /**
@@ -243,6 +247,7 @@ export interface SessionData {
   notifications?: SessionNotifications; // Last list change notification timestamps
   activeTasks?: Record<string, ActiveTaskEntry>; // Active async tasks for crash recovery
   resourceSubscriptions?: Record<string, ResourceSubscriptionEntry>; // Resource→file syncs, keyed by URI
+  eventSubscriptions?: EventSubscriptionEntry[]; // Webhooks registered with events-subscribe
   // Timestamps (ISO 8601 strings)
   createdAt: string; // When the session was created
   lastSeenAt?: string; // Last successful server response (ping, command, etc.)
@@ -270,6 +275,16 @@ export interface ResourceSubscriptionEntry {
   subscribedAt: string; // ISO 8601
   lastSyncedAt?: string; // ISO 8601 — last successful file write
   lastError?: string; // Last sync/re-subscribe failure (cleared on next success)
+}
+
+/**
+ * A webhook registered with `events-subscribe`. The protocol has no way to list them on the
+ * server, so the session remembers its own. The signing secret is never stored.
+ */
+export interface EventSubscriptionEntry extends WebhookTarget {
+  id: string; // Sent to the webhook as the X-MCP-Subscription-Id header
+  subscribedAt: string; // ISO 8601, of the last events-subscribe
+  refreshBefore: string | null; // ISO 8601 expiry granted by the server, null for none
 }
 
 /**
@@ -627,7 +642,7 @@ export interface ReadResourceDirectoryResult {
 }
 
 // Events extension (`io.modelcontextprotocol/events`)
-export type { EventDescriptor, EventOccurrence };
+export type { EventDescriptor, EventOccurrence, SubscribeEventsResult };
 
 /** Which events to get: the parameters `events-poll` and `events-stream` share. */
 export interface EventsRequest {
@@ -647,6 +662,23 @@ export interface PollEventsOutcome {
   cursor: string | null;
   /** The server no longer had some of the events after the given cursor. */
   truncated?: true;
+}
+
+/** What identifies a webhook subscription for its owner: change any of it and it is another one. */
+export interface WebhookTarget {
+  /** Event type, as listed by `events/list`. */
+  name: string;
+  arguments?: Record<string, unknown>;
+  /** Where the server sends the events. */
+  url: string;
+}
+
+/** A webhook to register, or to renew when the server already has it. */
+export interface SubscribeEventsRequest extends EventsRequest, WebhookTarget {
+  /** Signs what the server sends (`whsec_...`). Never log or store it. */
+  secret: string;
+  /** Suggested lifetime; null asks for a subscription that never expires. */
+  ttlMs?: number | null;
 }
 
 /** What happens on an open event stream, in order. */
@@ -840,6 +872,10 @@ export interface IMcpClient {
     onUpdate: (update: EventStreamUpdate) => void | Promise<void>,
     signal: AbortSignal
   ): Promise<void>;
+  /** Have the server send events to a webhook, or renew the subscription if it exists. */
+  subscribeEvents(request: SubscribeEventsRequest): Promise<SubscribeEventsResult>;
+  /** Rejects when the server has no such subscription (any more). */
+  unsubscribeEvents(target: WebhookTarget): Promise<void>;
   listPrompts(cursor?: string): Promise<ListPromptsResult>;
   getPrompt(name: string, args?: Record<string, string>): Promise<GetPromptResult>;
   /**

@@ -1,16 +1,22 @@
 /**
  * Event types of the 2026-07-28 test server (opt-in via WITH_EVENTS), one for each way a
- * server can deliver events. mcpc must make all of them but the last work the same.
+ * server can deliver events. mcpc must make polling and streaming work the same on all of
+ * them but the last.
  *
- *   build.finished - polling and push; past events can be replayed, two per page
+ *   build.finished - every way of delivery; past events can be replayed, two per page
  *   poll.only      - as above, polling only
  *   push.only      - as above, push only
  *   live.only      - push only, and past events are not kept (the cursor is always null)
  *   webhook.only   - webhook only
  *
  * Events happen when a suite asks for them: POST /control/emit-event?type=...&data={...}
+ *
+ * The server also plays the user's webhook, at /webhook/<anything>. It accepts only what is
+ * signed with a secret it was given before: POST /control/add-webhook-secret?secret=...
+ * What it has received is at /control/webhook-events.
  */
 
+import { verifyWebhookRequest } from '@modelcontextprotocol/client/ext/events';
 import { fromJsonSchema } from '@modelcontextprotocol/server';
 import { EventsExtension } from '@modelcontextprotocol/server/ext/events';
 
@@ -22,7 +28,14 @@ const NEXT_POLL_MILLIS = 200;
 
 const inputSchema = fromJsonSchema<{ branch?: string }>({
   type: 'object',
-  properties: { branch: { type: 'string', description: 'Only builds of this branch' } },
+  properties: {
+    branch: {
+      type: 'string',
+      description: 'Only builds of this branch',
+      // Requests have to repeat it in the Mcp-Param-Branch header
+      'x-mcp-header': 'Branch',
+    },
+  },
   additionalProperties: false,
 });
 const payloadSchema = fromJsonSchema<BuildData>({
@@ -41,13 +54,27 @@ export interface TestEvents {
   emit(type: string, data: BuildData, ageMillis: number): boolean;
   /** Forget the events before the newest one, so that older cursors have a gap. */
   forgetOldEvents(): void;
+  webhook: {
+    addSecret(secret: string): void;
+    receive(request: Request): Promise<Response>;
+    /** The events received so far, with the path they were sent to. */
+    received: { path: string; data: unknown }[];
+  };
 }
 
-export function createTestEvents(): TestEvents {
+export function createTestEvents(port: number): TestEvents {
   const extension = new EventsExtension({
     checkIntervalMs: NEXT_POLL_MILLIS,
     webhookTtlMs: 60_000,
-    webhookSender: () => Promise.resolve({ status: 200 }),
+    trustedOrigins: [`http://localhost:${port}`],
+    webhookSender: async ({ url, headers, body, signal }) => {
+      try {
+        const response = await fetch(url, { method: 'POST', headers, body, signal });
+        return { status: response.status, body: await response.text() };
+      } catch {
+        return { error: 'connection_refused' };
+      }
+    },
     getPrincipal: () => 'e2e-user',
   });
   const logs: Record<string, LoggedEvent[]> = {};
@@ -97,8 +124,28 @@ export function createTestEvents(): TestEvents {
     match: (_ctx, { data }, args) => !args.branch || data.branch === args.branch,
   });
 
+  const pendingSecrets = new Set<string>();
+  const secretsById = new Map<string, Set<string>>();
+  const received: TestEvents['webhook']['received'] = [];
+  const receive = async (request: Request): Promise<Response> => {
+    const verified = await verifyWebhookRequest(request, {
+      forSubscription: (id) => [...(secretsById.get(id) ?? [])],
+      pending: () => pendingSecrets,
+    });
+    if (verified.kind === 'verification') {
+      const { subscriptionId, secret } = verified;
+      secretsById.set(subscriptionId, (secretsById.get(subscriptionId) ?? new Set()).add(secret));
+    }
+    if ('response' in verified) return verified.response;
+    if (verified.kind === 'event') {
+      received.push({ path: new URL(request.url).pathname, data: verified.event.data });
+    }
+    return new Response(null, { status: 200 });
+  };
+
   return {
     extension,
+    webhook: { addSecret: (secret) => void pendingSecrets.add(secret), receive, received },
     emit(type, data, ageMillis) {
       if (type === 'live.only') {
         void live.emit({ data });

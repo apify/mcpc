@@ -47,6 +47,8 @@ New to mcpc? Start with the [README](../README.md), or run `mcpc help --skill` f
   - [`mcpc @<session> events-get`](#mcpc-session-events-get)
   - [`mcpc @<session> events-poll`](#mcpc-session-events-poll)
   - [`mcpc @<session> events-stream`](#mcpc-session-events-stream)
+  - [`mcpc @<session> events-subscribe`](#mcpc-session-events-subscribe)
+  - [`mcpc @<session> events-unsubscribe`](#mcpc-session-events-unsubscribe)
   - [`mcpc @<session> logging-set-level`](#mcpc-session-logging-set-level)
   - [`mcpc @<session> ping`](#mcpc-session-ping)
   - [`mcpc @<session> server-discover`](#mcpc-session-server-discover)
@@ -106,6 +108,8 @@ MCP session commands (after connecting):
   <@session> events-get <name>
   <@session> events-poll <name> [arg:=val ... | <json>] [--cursor <cursor>] [--wait]
   <@session> events-stream <name> [arg:=val ... | <json>] [--cursor <cursor>]
+  <@session> events-subscribe <name> <url> [arg:=val ... | <json>] --secret <secret>
+  <@session> events-unsubscribe <name> <url> [arg:=val ... | <json>]
   <@session> logging-set-level <level>
   <@session> ping
   <@session> server-discover
@@ -528,6 +532,8 @@ Commands:
   events-get <name>                     Show the arguments and payload of an event type.
   events-poll <name> [args...]          Get the events since a cursor, then exit.
   events-stream <name> [args...]        Print events as they arrive, until stopped.
+  events-subscribe <name> <url> ...     Send events to your webhook, or renew it.
+  events-unsubscribe <name> <url> ...   Stop sending events to your webhook.
   prompts-list                          List all MCP prompts.
   prompts-get <name> [args...]          Get an MCP prompt with arguments.
   completion-complete <type> <ref> ...  Suggest values for a prompt or template argument.
@@ -1066,7 +1072,8 @@ Options:
 
 Notes:
   Events need a 2026-07-28 connection and a server that declares the events
-  extension (shown by: mcpc @<session>).
+  extension (shown by: mcpc @<session>). The server can send the types marked [webhook]
+  to a webhook of yours, see: mcpc @<session> events-subscribe --help
 
 JSON output (--json):
   Array of `EventDescriptor` objects, as the server sent them:
@@ -1162,6 +1169,77 @@ JSON output (--json):
   `{ eventId, name, timestamp, data, cursor: string | null }`
 ```
 
+### `mcpc @<session> events-subscribe`
+
+```text
+Usage: mcpc @<session> events-subscribe [options] <name> <url> [args...]
+
+Send events to your webhook, or renew it.
+
+Options:
+  --secret <secret>  Signs what the server sends (required, see below)
+  --ttl <time>       How long to send, e.g. 1h, or "none" for no end
+  --cursor <cursor>  Start after this point instead of now
+  --max-age <time>   With --cursor, skip events older than e.g. 90 or 5m
+  --json             Output in JSON format
+
+Arguments:
+  key:=value pairs    mcpc @<session> events-subscribe build.finished https://example.com/hook branch:=main
+  Inline JSON         mcpc @<session> events-subscribe build.finished https://example.com/hook '{"branch":"main"}'
+
+  `mcpc @<session> events-get <name>` shows what an event type accepts. Unlike in
+  tools-call, arguments are never read from stdin.
+
+Webhook:
+  <url> is a receiver of your own that the server can reach. mcpc only registers it.
+  The server sends HTTPS requests signed with --secret (see standardwebhooks.com). Give
+  the secret to the receiver first: the server may check it right away, by a signed
+  request with `{ type: "verification", challenge }` that the receiver has to answer with
+  `{ "challenge": "..." }`. To make a secret, run: echo "whsec_$(openssl rand -base64 32)"
+
+Notes:
+  Works with the event types marked [webhook] in events-list. Servers offer webhooks
+  only to clients that authenticate.
+  The server decides when the subscription expires (`refreshBefore`), --ttl is only a
+  suggestion. Run the same command again before that to renew it, with --cursor set to
+  the last cursor the webhook received to get what was missed if it did expire. mcpc
+  does not renew it, and closing the session does not end it.
+  A new --secret in the same command replaces the old one.
+
+Examples:
+  mcpc @<session> events-subscribe build.finished https://example.com/hook \
+    branch:=main --secret "$WEBHOOK_SECRET" --ttl 1d
+
+JSON output (--json):
+  `SubscribeEventsResult` object, as the server sent it:
+  `{ id, refreshBefore: string | null, cursor: string | null, truncated?, deliveryStatus? }`
+```
+
+### `mcpc @<session> events-unsubscribe`
+
+```text
+Usage: mcpc @<session> events-unsubscribe [options] <name> <url> [args...]
+
+Stop sending events to your webhook.
+
+Options:
+  --json  Output in JSON format
+
+Arguments:
+  key:=value pairs    mcpc @<session> events-unsubscribe build.finished https://example.com/hook branch:=main
+  Inline JSON         mcpc @<session> events-unsubscribe build.finished https://example.com/hook '{"branch":"main"}'
+
+  `mcpc @<session> events-get <name>` shows what an event type accepts. Unlike in
+  tools-call, arguments are never read from stdin.
+
+Notes:
+  Give the same name, URL and arguments as in events-subscribe. The subscriptions of
+  this session are listed by: mcpc @<session>
+
+JSON output (--json):
+  `{ unsubscribed: true, name, arguments?, url }`
+```
+
 ### `mcpc @<session> logging-set-level`
 
 ```text
@@ -1241,10 +1319,10 @@ Notes:
   For vendor and draft methods that have no mcpc command, and for seeing exactly
   what a server answers. Prefer the dedicated commands for everything else: they
   fetch all pages, validate the result and format it.
-  Refused: tools/call, tasks/cancel, resources/subscribe, resources/unsubscribe and
-  logging/setLevel (use their mcpc commands), tasks/update, initialize,
-  subscriptions/listen, notifications/*, and core methods that the session's
-  protocol version does not have.
+  Refused: tools/call, tasks/cancel, resources/subscribe, resources/unsubscribe,
+  events/stream, events/subscribe, events/unsubscribe and logging/setLevel (use their
+  mcpc commands), tasks/update, initialize, subscriptions/listen, notifications/*, and
+  core methods that the session's protocol version does not have.
 
 JSON output (--json):
   The `result` object, exactly as the server sent it. A JSON-RPC error goes to stderr:

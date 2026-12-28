@@ -5,9 +5,10 @@
  * here. Push delivery is covered by the e2e suite, against a real server.
  */
 
-import { InMemoryTransport } from '@modelcontextprotocol/client';
+import { InMemoryTransport, type TransportSendOptions } from '@modelcontextprotocol/client';
 import { McpClient } from '../../../src/core/mcp-client.js';
 import { NetworkError, ServerError } from '../../../src/lib/errors.js';
+import { formatExceptionChain } from '../../../src/lib/logger.js';
 import type { EventStreamUpdate } from '../../../src/lib/types.js';
 
 type Params = { name?: string; cursor?: string | null; maxAgeMs?: number };
@@ -18,7 +19,10 @@ const EVENTS = 'io.modelcontextprotocol/events';
 const descriptor = (name: string, delivery: string[]): object => ({
   name,
   delivery,
-  inputSchema: { type: 'object' },
+  inputSchema: {
+    type: 'object',
+    properties: { branch: { type: 'string', 'x-mcp-header': 'Branch' } },
+  },
   payloadSchema: { type: 'object' },
 });
 
@@ -46,6 +50,8 @@ async function connected(
     protocolVersion = '2026-07-28',
     extensions = { [EVENTS]: {} } as object,
     requestTimeoutMillis = 1500,
+    onWebhook = undefined as
+      ((method: string, params: Params, headers: unknown) => Answer) | undefined,
   } = {}
 ): Promise<{ client: McpClient; polls: Params[] }> {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -78,8 +84,17 @@ async function connected(
     } else if (method === 'events/poll') {
       polls.push(params);
       answer = onPoll(params);
+    } else if (method?.startsWith('events/')) {
+      answer = onWebhook?.(method, params, headersById.get(id));
     }
     if (answer) void serverTransport.send({ jsonrpc: '2.0', id, ...answer } as never);
+  };
+  // The in-memory transport drops the headers, so note them on the way
+  const headersById = new Map<unknown, unknown>();
+  const send = clientTransport.send.bind(clientTransport);
+  clientTransport.send = (message, options?: TransportSendOptions): Promise<void> => {
+    if ('id' in message) headersById.set(message.id, options?.headers);
+    return send(message, options as never);
   };
   await serverTransport.start();
   const client = new McpClient(
@@ -91,6 +106,107 @@ async function connected(
 }
 
 const ids = (events: { eventId: string }[]): string[] => events.map(({ eventId }) => eventId);
+
+const SECRET = 'whsec_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+const HOOK = 'https://example.com/hook';
+
+describe('McpClient.subscribeEvents and unsubscribeEvents', () => {
+  /** A client on a server that gives every webhook request the same answer. */
+  async function withWebhook(answer: Answer): Promise<{
+    client: McpClient;
+    requests: { method: string; params: unknown; headers: unknown }[];
+  }> {
+    const requests: { method: string; params: unknown; headers: unknown }[] = [];
+    const { client } = await connected(() => undefined, {
+      onWebhook: (method, params, headers) => {
+        requests.push({ method, params, headers });
+        return answer;
+      },
+    });
+    return { client, requests };
+  }
+
+  const subscribed = {
+    resultType: 'complete',
+    id: 'sub_1',
+    refreshBefore: '2026-12-28T10:00:00Z',
+    cursor: 'c1',
+  };
+
+  it('sends the request with the headers its arguments call for', async () => {
+    const { client, requests } = await withWebhook({ result: subscribed });
+    const args = { branch: 'main', other: 1 };
+    const result = await client.subscribeEvents({
+      name: 'hook',
+      arguments: args,
+      url: HOOK,
+      secret: SECRET,
+      cursor: 'c0',
+      maxAgeMs: 1000,
+      ttlMs: null,
+    });
+    expect(result).toMatchObject({ id: 'sub_1', cursor: 'c1' });
+    await client.unsubscribeEvents({ name: 'hook', arguments: args, url: HOOK });
+
+    const headers = { 'Mcp-Param-Branch': 'main' };
+    expect(requests).toMatchObject([
+      {
+        method: 'events/subscribe',
+        params: {
+          name: 'hook',
+          arguments: args,
+          delivery: { mode: 'webhook', url: HOOK, secret: SECRET },
+          cursor: 'c0',
+          maxAgeMs: 1000,
+          ttlMs: null,
+        },
+        headers,
+      },
+      {
+        method: 'events/unsubscribe',
+        params: { name: 'hook', arguments: args, delivery: { url: HOOK } },
+        headers,
+      },
+    ]);
+  });
+
+  it('refuses an event type that the server cannot send to a webhook', async () => {
+    const { client, requests } = await withWebhook({ result: subscribed });
+    const call = client.subscribeEvents({ name: 'build', url: HOOK, secret: SECRET });
+    await expect(call).rejects.toThrow(/Use events-stream or events-poll/);
+    expect(requests).toEqual([]);
+  });
+
+  it.each([
+    [{ reason: 'challenge_failed' }, /has to know the secret before you subscribe/],
+    [{ reason: 'timeout' }, /could not reach the webhook https:.*: timeout/],
+  ])('explains that the webhook failed: %j', async (data, message) => {
+    const { client } = await withWebhook({ error: { code: -32027, message: 'no', data } });
+    await expect(
+      client.subscribeEvents({ name: 'hook', url: HOOK, secret: SECRET })
+    ).rejects.toThrow(message);
+  });
+
+  it('removes the secret from an error that quotes it', async () => {
+    const { client } = await withWebhook({
+      error: { code: -32602, message: `Bad secret ${SECRET}`, data: { got: SECRET } },
+    });
+    const error = await client
+      .subscribeEvents({ name: 'hook', url: HOOK, secret: SECRET })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ServerError);
+    expect((error as Error).message).toContain('Bad secret <redacted>');
+    expect(formatExceptionChain(error as Error)).not.toContain(SECRET);
+  });
+
+  it('tells a missing subscription from other errors', async () => {
+    const { client } = await withWebhook({ error: { code: -32023, message: 'gone' } });
+    await expect(client.unsubscribeEvents({ name: 'hook', url: HOOK })).rejects.toMatchObject({
+      message: expect.stringMatching(/may have expired/),
+      details: { subscriptionNotFound: true },
+    });
+  });
+});
 
 describe('McpClient.pollEvents', () => {
   it('returns the current cursor and no events without a cursor', async () => {
@@ -185,7 +301,7 @@ describe('McpClient.pollEvents', () => {
 
   it('refuses an event type delivered only by webhook', async () => {
     const { client } = await connected(() => page([], 'c0'));
-    await expect(client.pollEvents({ name: 'hook' })).rejects.toThrow(/only by webhook/);
+    await expect(client.pollEvents({ name: 'hook' })).rejects.toThrow(/Use events-subscribe/);
   });
 });
 

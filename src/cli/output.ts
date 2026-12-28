@@ -27,6 +27,7 @@ import type {
   TaskStatus,
   CallToolResult,
   ResourceSubscriptionEntry,
+  EventSubscriptionEntry,
   TransportKind,
   Skill,
   EventDescriptor,
@@ -1011,10 +1012,15 @@ function formatManifestSummary(skill: Skill): string {
   return `${count} ${count === 1 ? 'file' : 'files'}, ${formatByteSize(bytes)}`;
 }
 
-/** `* `name (args)`` line for an event type, marked when mcpc cannot receive it. */
+/** `* `name (args)`` line for an event type, marked when the server can send it to a webhook. */
 function formatEventTypeLine(event: EventDescriptor): string {
   const isWebhookOnly = event.delivery.every((mode) => mode === 'webhook');
-  const suffix = isWebhookOnly ? ` ${chalk.gray('[webhook only, not supported by mcpc yet]')}` : '';
+  const mark = isWebhookOnly
+    ? '[webhook only]'
+    : event.delivery.includes('webhook')
+      ? '[webhook]'
+      : undefined;
+  const suffix = mark ? ` ${chalk.gray(mark)}` : '';
   const params = formatToolParamsInline(event.inputSchema);
   return `${chalk.dim('*')} ${grayBacktick()}${theme.cyan(event.name)} ${params}${grayBacktick()}${suffix}`;
 }
@@ -1039,11 +1045,21 @@ export function formatEventTypeDetail(event: EventDescriptor): string {
 
 /** Example commands that get events of one type. */
 export function formatEventExamples(event: EventDescriptor, sessionName: string): string {
-  const words = [shellQuote(event.name), ...exampleArgs(event.inputSchema)].join(' ');
+  const name = shellQuote(event.name);
+  const args = exampleArgs(event.inputSchema);
+  const commands: string[] = [];
+  if (event.delivery.some((mode) => mode !== 'webhook')) {
+    commands.push(['events-stream', name, ...args].join(' '));
+    commands.push(['events-poll', name, ...args].join(' '));
+  }
+  if (event.delivery.includes('webhook')) {
+    const url = 'https://example.com/hook';
+    commands.push(['events-subscribe', name, url, ...args, '--secret "$WEBHOOK_SECRET"'].join(' '));
+  }
   return [
     chalk.bold('Examples:'),
-    ...['events-stream', 'events-poll'].map(
-      (command) => `${chalk.dim('*')} ${inBackticks(`mcpc ${sessionName} ${command} ${words}`)}`
+    ...commands.map(
+      (command) => `${chalk.dim('*')} ${inBackticks(`mcpc ${sessionName} ${command}`)}`
     ),
   ].join('\n');
 }
@@ -1065,6 +1081,35 @@ export function formatEventTypes(events: EventDescriptor[], options?: FormatOpti
     );
   }
   return lines.join('\n');
+}
+
+/** `key:=value` as it would be typed in a command, quoted for the shell. */
+function formatArgPair([key, value]: [string, unknown]): string {
+  // Text that reads as JSON (`"5"`) needs its quotes to stay text
+  const isPlainText = typeof value === 'string' && !isJson(value);
+  return shellQuote(`${key}:=${isPlainText ? value : JSON.stringify(value)}`);
+}
+
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** When a webhook subscription ends: `expires in 5m`, `expired 2h ago` or `never expires`. */
+export function formatExpiry(refreshBefore: string | null): string {
+  if (refreshBefore === null) return 'never expires';
+  const leftMillis = Date.parse(refreshBefore) - Date.now();
+  if (Number.isNaN(leftMillis)) return `expires ${refreshBefore}`;
+  if (leftMillis <= 0) return theme.red(`expired ${formatTimeAgo(refreshBefore)}`);
+  const mins = Math.round(leftMillis / 60_000);
+  if (mins < 1) return 'expires in less than a minute';
+  if (mins < 120) return `expires in ${mins}m`;
+  const hours = Math.round(mins / 60);
+  return hours < 48 ? `expires in ${hours}h` : `expires in ${Math.round(hours / 24)} days`;
 }
 
 /** One received event on one line: local time (with the date unless it is today) and data. */
@@ -2253,7 +2298,8 @@ export function formatServerDetails(
   target: string,
   tools?: Tool[],
   resourceSubscriptions?: ResourceSubscriptionEntry[],
-  pinnedProtocolVersion?: string
+  pinnedProtocolVersion?: string,
+  eventSubscriptions?: EventSubscriptionEntry[]
 ): string {
   const lines: string[] = [];
   const bullet = chalk.dim('*');
@@ -2313,6 +2359,16 @@ export function formatServerDetails(
     lines.push('');
   }
 
+  // Webhooks registered with events-subscribe
+  if (eventSubscriptions && eventSubscriptions.length > 0) {
+    lines.push(chalk.bold('Event subscriptions:'));
+    for (const { name, arguments: args, url, refreshBefore } of eventSubscriptions) {
+      const what = [name, ...Object.entries(args ?? {}).map(formatArgPair)].join(' ');
+      lines.push(`${bullet} ${inBackticks(what)} → ${url} (${formatExpiry(refreshBefore)})`);
+    }
+    lines.push('');
+  }
+
   // Tools list (from bridge cache, no extra server call)
   if (tools && tools.length > 0) {
     lines.push(formatToolsCompact(tools, { sessionName: target }));
@@ -2340,6 +2396,7 @@ export function formatServerDetails(
   addCommand('events-get', '<name>');
   addCommand('events-poll', '<name> [arg1:=val1 ...] [--cursor <cursor>] [--wait]');
   addCommand('events-stream', '<name> [arg1:=val1 ...]');
+  addCommand('events-subscribe', '<name> <url> [arg1:=val1 ...] --secret <secret>');
   addCommand('prompts-list');
   addCommand('prompts-get', '<name> [arg1:=val1 ... | <args-json> | <stdin]');
   addCommand(

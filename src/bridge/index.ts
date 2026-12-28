@@ -81,10 +81,14 @@ import type {
   AnyTask,
   DetachedToolCall,
   EventsRequest,
+  EventSubscriptionEntry,
+  SubscribeEventsRequest,
+  WebhookTarget,
   TaskUpdate,
   TasksPage,
 } from '../lib/types.js';
 import { once } from 'events';
+import { isDeepStrictEqual } from 'util';
 import { createRequire } from 'module';
 const { version: mcpcVersion } = createRequire(import.meta.url)('../../package.json') as {
   version: string;
@@ -1823,6 +1827,35 @@ class BridgeProcess {
           await this.streamEvents(this.client, socket, message);
           break;
 
+        case 'subscribeEvents': {
+          const params = message.params as SubscribeEventsRequest;
+          const subscribed = await this.client.subscribeEvents(params);
+          await this.recordEventSubscription(params, {
+            id: subscribed.id,
+            subscribedAt: new Date().toISOString(),
+            refreshBefore: subscribed.refreshBefore,
+          });
+          result = subscribed;
+          break;
+        }
+
+        case 'unsubscribeEvents': {
+          const params = message.params as WebhookTarget;
+          try {
+            await this.client.unsubscribeEvents(params);
+          } catch (error) {
+            const isGone =
+              error instanceof ServerError &&
+              (error.details as { subscriptionNotFound?: boolean } | undefined)
+                ?.subscriptionNotFound;
+            if (isGone) await this.recordEventSubscription(params);
+            throw error;
+          }
+          await this.recordEventSubscription(params);
+          result = null;
+          break;
+        }
+
         case 'readResourceDirectory': {
           const params = message.params as { uri: string; cursor?: string };
           result = await this.client.readResourceDirectory(params.uri, params.cursor);
@@ -1974,6 +2007,31 @@ class BridgeProcess {
       )
     );
     logger.debug('Event stream stopped, the CLI disconnected');
+  }
+
+  /**
+   * Replace what the session remembers about a webhook subscription, or forget it when there
+   * is no `state`. A failure to do so must not make a completed request look failed.
+   */
+  private async recordEventSubscription(
+    { name, arguments: args, url }: WebhookTarget,
+    state?: Omit<EventSubscriptionEntry, keyof WebhookTarget>
+  ): Promise<void> {
+    const target: WebhookTarget = { name, ...(args && { arguments: args }), url };
+    const isSame = (entry: EventSubscriptionEntry): boolean =>
+      entry.name === name &&
+      entry.url === url &&
+      isDeepStrictEqual(entry.arguments ?? {}, args ?? {});
+    try {
+      await modifySession(this.options.sessionName, (session) => ({
+        eventSubscriptions: [
+          ...(session.eventSubscriptions ?? []).filter((entry) => !isSame(entry)),
+          ...(state ? [{ ...target, ...state }] : []),
+        ],
+      }));
+    } catch (error) {
+      logger.warn(`Failed to record the subscription to ${name} events:`, error);
+    }
   }
 
   // --- Task record (stored in sessions.json) ---

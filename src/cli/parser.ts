@@ -120,6 +120,8 @@ const OPTIONS_WITH_VALUES = [
   '--expiry',
   '--cursor',
   '--max-age',
+  '--secret',
+  '--ttl',
 ];
 
 // Global options recognized before the first command token.
@@ -174,6 +176,8 @@ export const KNOWN_SESSION_COMMANDS = [
   'events-get',
   'events-poll',
   'events-stream',
+  'events-subscribe',
+  'events-unsubscribe',
   'prompts-list',
   'prompts-get',
   'completion-complete',

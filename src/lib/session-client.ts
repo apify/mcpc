@@ -38,6 +38,9 @@ import type {
   EventsRequest,
   EventStreamUpdate,
   PollEventsOutcome,
+  SubscribeEventsRequest,
+  SubscribeEventsResult,
+  WebhookTarget,
 } from './types.js';
 import type { ListResourceTemplatesResult } from '@modelcontextprotocol/client';
 import { BridgeClient } from './bridge-client.js';
@@ -360,6 +363,23 @@ export class SessionClient implements IMcpClient {
     } finally {
       signal.removeEventListener('abort', stop);
     }
+  }
+
+  async subscribeEvents(request: SubscribeEventsRequest): Promise<SubscribeEventsResult> {
+    return this.withLogHint(
+      () =>
+        this.bridgeClient.request(
+          'subscribeEvents',
+          request,
+          this.requestTimeoutSecs
+        ) as Promise<SubscribeEventsResult>
+    );
+  }
+
+  async unsubscribeEvents(target: WebhookTarget): Promise<void> {
+    await this.withLogHint(() =>
+      this.bridgeClient.request('unsubscribeEvents', target, this.requestTimeoutSecs)
+    );
   }
 
   /** Run an operation that is not retried, and point its errors at the session's log. */

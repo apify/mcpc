@@ -3,13 +3,14 @@
  *
  * `events-poll` and `events-stream` are two ways to use a subscription, not two kinds of
  * server: both work with any event type the server delivers by polling or by a push stream,
- * and the core client hides which one it is (see core/events.ts).
+ * and the core client hides which one it is (see core/events.ts). `events-subscribe` is for
+ * webhooks, which somebody else receives: mcpc only registers them.
  *
  * Spec: https://github.com/modelcontextprotocol/ext-events
  */
 
 import chalk from 'chalk';
-import type { CommandOptions, EventsRequest } from '../../lib/types.js';
+import type { CommandOptions, EventsRequest, SubscribeEventsRequest } from '../../lib/types.js';
 import { ClientError, NetworkError } from '../../lib/errors.js';
 import { formatDurationSecs, parseDurationSecs } from '../../lib/duration.js';
 import { getSession } from '../../lib/sessions.js';
@@ -20,9 +21,11 @@ import {
   formatEventExamples,
   formatEventTypeDetail,
   formatEventTypes,
+  formatExpiry,
   formatJson,
   formatOutput,
   formatSessionLine,
+  formatSuccess,
   formatWarning,
   shellQuote,
   truncateOutput,
@@ -117,13 +120,8 @@ export async function getEvent(
       console.log(formatOutput(event, 'json'));
       return;
     }
-    const isReceivable = event.delivery.some((mode) => mode !== 'webhook');
     console.log(formatEventTypeDetail(event));
-    console.log(
-      isReceivable
-        ? `\n${formatEventExamples(event, target)}\n`
-        : chalk.dim('\nThe server delivers it only by webhook, which mcpc does not support yet.\n')
-    );
+    console.log(`\n${formatEventExamples(event, target)}\n`);
   });
 }
 
@@ -264,6 +262,122 @@ export async function streamEvents(
         `The server did not answer the request for ${name} events within ${formatDurationSecs(timeoutSecs ?? 0)}. ` +
           `For details, run: mcpc ${target} logs`
       );
+    }
+  });
+}
+
+export interface SubscribeEventsOptions extends EventsCommandOptions {
+  secret?: string;
+  /** Raw `--ttl` value */
+  ttl?: string;
+}
+
+/**
+ * Turn the command line into a webhook registration.
+ *
+ * @internal exported for tests
+ */
+export function buildSubscribeRequest(
+  name: string,
+  url: string,
+  options: SubscribeEventsOptions
+): SubscribeEventsRequest {
+  assertWebhookUrl(url);
+  const { secret } = options;
+  // Never print the value: it may be a real secret with a typo
+  if (!secret || !isWebhookSecret(secret)) {
+    throw new ClientError(
+      `${secret ? 'Invalid --secret' : 'Missing --secret'}: expected "whsec_" and the base64 of 24 to 64 random bytes. ` +
+        'To make one, run: echo "whsec_$(openssl rand -base64 32)". The webhook needs the same secret'
+    );
+  }
+  const request: SubscribeEventsRequest = { ...buildEventsRequest(name, options), url, secret };
+  if (options.ttl === 'none') {
+    request.ttlMs = null;
+  } else if (options.ttl !== undefined) {
+    const ttlSecs = parseDurationSecs(options.ttl);
+    if (!ttlSecs) {
+      throw new ClientError(
+        `Invalid --ttl value: "${options.ttl}". Must be a number of seconds, a duration like 30m or 1d, or "none".`
+      );
+    }
+    request.ttlMs = Math.round(ttlSecs * 1000);
+  }
+  return request;
+}
+
+/** Same rule as for servers: HTTPS, except on this computer. */
+function assertWebhookUrl(url: string): void {
+  const parsed = URL.canParse(url) ? new URL(url) : undefined;
+  const isLocal = !!parsed && ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
+  if (parsed?.protocol !== 'https:' && !(parsed?.protocol === 'http:' && isLocal)) {
+    throw new ClientError(
+      `Invalid webhook URL: "${url}". Must be a full https:// URL that the server can reach`
+    );
+  }
+}
+
+function isWebhookSecret(secret: string): boolean {
+  const base64 = /^whsec_([A-Za-z0-9+/]+={0,2})$/.exec(secret)?.[1];
+  const byteCount = base64 ? Buffer.from(base64, 'base64').length : 0;
+  return byteCount >= 24 && byteCount <= 64;
+}
+
+/** Have the server send events to a webhook, or renew the subscription. */
+export async function subscribeEvents(
+  target: string,
+  name: string,
+  url: string,
+  options: SubscribeEventsOptions
+): Promise<void> {
+  const request = buildSubscribeRequest(name, url, options);
+  await withMcpClient(target, options, async (client) => {
+    const result = await client.subscribeEvents(request);
+    if (options.outputMode === 'json') {
+      console.log(formatJson(result));
+      return;
+    }
+
+    const { id, refreshBefore, cursor, truncated, deliveryStatus } = result;
+    console.log(formatSuccess(`Subscribed ${url} to ${name} events`));
+    console.log(`  ID: ${id}`);
+    const expiry = formatExpiry(refreshBefore).replace(/^./, (letter) => letter.toUpperCase());
+    console.log(`  ${expiry}${refreshBefore === null ? '' : ` (${refreshBefore})`}`);
+    if (cursor) console.log(`  Cursor: ${cursor}`);
+    if (truncated) {
+      console.log(formatWarning('Some events after the cursor are no longer on the server.'));
+    }
+    if (deliveryStatus?.lastError) {
+      const since = deliveryStatus.failedSince ? ` since ${deliveryStatus.failedSince}` : '';
+      console.log(
+        formatWarning(
+          `The server fails to deliver to the webhook${since}: ${deliveryStatus.lastError}`
+        )
+      );
+    }
+    const words = [name, url, ...(options.args ?? [])].map(shellQuote).join(' ');
+    const renewal =
+      refreshBefore === null ? '' : 'mcpc does not renew it: run the same command again in time.\n';
+    console.log(
+      chalk.dim(`\n${renewal}To stop it, run: mcpc ${target} events-unsubscribe ${words}`)
+    );
+  });
+}
+
+/** Stop the server from sending events to a webhook. */
+export async function unsubscribeEvents(
+  target: string,
+  name: string,
+  url: string,
+  options: CommandOptions & { args?: string[] }
+): Promise<void> {
+  const request = { ...buildEventsRequest(name, options), url };
+  await withMcpClient(target, options, async (client) => {
+    await client.unsubscribeEvents(request);
+    if (options.outputMode === 'json') {
+      console.log(formatJson({ unsubscribed: true, ...request }));
+    } else {
+      console.log(formatSuccess(`Unsubscribed ${url} from ${name} events`));
     }
   });
 }

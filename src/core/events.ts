@@ -13,10 +13,18 @@
  * they belong to (`AsyncLocalStorage`, as the bridge runs several at once): whether a poll
  * has more pages to come, and that its first request failed, which the SDK only reports to
  * the client's `onerror` and keeps retrying.
+ *
+ * Webhooks are the exception: the SDK can only subscribe one that this very process
+ * receives, while mcpc registers a receiver of the user's. So `subscribe()` and
+ * `unsubscribe()` send the two requests themselves.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { SdkError, SdkErrorCode } from '@modelcontextprotocol/client';
+import { ProtocolError, SdkError, SdkErrorCode } from '@modelcontextprotocol/client';
+import {
+  SubscribeEventsResultSchema,
+  UnsubscribeEventsResultSchema,
+} from '@modelcontextprotocol/core/ext/events';
 import {
   EventsClientExtension,
   EventsError,
@@ -30,7 +38,11 @@ import type {
   EventsRequest,
   EventStreamUpdate,
   PollEventsOutcome,
+  SubscribeEventsRequest,
+  SubscribeEventsResult,
+  WebhookTarget,
 } from '../lib/types.js';
+import { buildParamHeaders } from './param-headers.js';
 
 /** A poll answer is queued in one go, so this only lets the event loop turn. */
 const POLL_SETTLE_MILLIS = 10;
@@ -68,8 +80,14 @@ export class EventsClient {
   /** Pass to the SDK client's `extensions` option. */
   readonly extension: EventsClientExtension;
 
+  /** The SDK client's `request`, set once the extension is set up on it. */
+  private request!: (message: object, schema: unknown, options?: object) => Promise<unknown>;
+
   constructor(getRequestTimeoutMillis: () => number) {
     const { activity } = this;
+    const onSetup = (request: typeof this.request): void => {
+      this.request = request;
+    };
     this.extension = new (class extends EventsClientExtension {
       override setup(ctx: Parameters<EventsClientExtension['setup']>[0]): void {
         // Every request of the extension goes through the client it is set up on
@@ -85,6 +103,7 @@ export class EventsClient {
                 request(message, schema, { timeout: getRequestTimeoutMillis(), ...options })
               )
             : await request(message, schema, options)) as typeof client.request;
+        onSetup(client.request.bind(client) as Parameters<typeof onSetup>[0]);
         super.setup(ctx);
       }
     })();
@@ -252,6 +271,99 @@ export class EventsClient {
       throw toMcpcError(error, what, request.name);
     }
   }
+
+  /**
+   * Have the server send events to a webhook. The same name, arguments and URL again renew
+   * the subscription.
+   */
+  async subscribe(request: SubscribeEventsRequest): Promise<SubscribeEventsResult> {
+    const { name, url, secret, cursor, maxAgeMs, ttlMs } = request;
+    const eventType = (await this.list()).find((candidate) => candidate.name === name);
+    if (!eventType) throw eventTypeNotFound(name);
+    if (!eventType.delivery.includes('webhook')) {
+      throw new ServerError(
+        `The server cannot send ${name} events to a webhook. ` +
+          `Use events-stream or events-poll to get them`
+      );
+    }
+    const params = {
+      name,
+      ...(request.arguments && { arguments: request.arguments }),
+      delivery: { mode: 'webhook', url, secret },
+      ...(cursor !== undefined && { cursor }),
+      ...(maxAgeMs !== undefined && { maxAgeMs }),
+      ...(ttlMs !== undefined && { ttlMs }),
+    };
+    try {
+      return (await this.request(
+        { method: 'events/subscribe', params },
+        SubscribeEventsResultSchema,
+        { headers: buildParamHeaders(eventType.inputSchema, request.arguments) }
+      )) as SubscribeEventsResult;
+    } catch (error) {
+      const safeError = withoutSecret(error, secret);
+      throw toMcpcError(safeError, `Failed to subscribe to ${name} events`, name, url);
+    }
+  }
+
+  async unsubscribe(target: WebhookTarget): Promise<void> {
+    const { name, url } = target;
+    // The server may not publish the event type anymore, and still have the subscription
+    const eventType = (await this.list()).find((candidate) => candidate.name === name);
+    const params = {
+      name,
+      ...(target.arguments && { arguments: target.arguments }),
+      delivery: { url },
+    };
+    try {
+      await this.request({ method: 'events/unsubscribe', params }, UnsubscribeEventsResultSchema, {
+        headers: buildParamHeaders(eventType?.inputSchema, target.arguments),
+      });
+    } catch (error) {
+      if (isSubscriptionNotFound(error)) {
+        throw new ServerError(
+          `The server has no subscription of ${url} to ${name} events with these arguments. ` +
+            `It may have expired`,
+          { originalError: error, subscriptionNotFound: true }
+        );
+      }
+      throw toMcpcError(error, `Failed to unsubscribe from ${name} events`, name, url);
+    }
+  }
+}
+
+/** A server may quote the secret it rejects, and errors are printed and logged in full. */
+function withoutSecret(error: unknown, secret: string): unknown {
+  if (!(error instanceof ProtocolError)) return error;
+  const redact = (text: string): string => text.replaceAll(secret, '<redacted>');
+  const data: unknown =
+    error.data === undefined ? undefined : JSON.parse(redact(JSON.stringify(error.data)));
+  return new ProtocolError(error.code, redact(error.message), data);
+}
+
+function isSubscriptionNotFound(error: unknown): boolean {
+  return (
+    error instanceof ProtocolError && EventsError.fromProtocolError(error)?.kind === 'notFound'
+  );
+}
+
+function eventTypeNotFound(name: string | undefined, details?: Record<string, unknown>): Error {
+  return new ServerError(
+    `Event type not found: ${name}. Use events-list to see the ones the server has`,
+    details
+  );
+}
+
+/** Why the server does not accept a webhook, from the `data.reason` of its error. */
+function webhookProblem(url: string | undefined, reason: unknown): string {
+  if (reason === 'challenge_failed') {
+    return (
+      `The webhook ${url} did not confirm the subscription. It has to know the secret before you ` +
+      `subscribe, and answer the server's signed verification request. The server may remember ` +
+      `a failure for a while, so another try can fail until then`
+    );
+  }
+  return `The server could not reach the webhook ${url}${typeof reason === 'string' ? `: ${reason}` : ''}`;
 }
 
 function subscribeOptions(request: EventsRequest, onGap: () => void): SubscribeOptions {
@@ -306,23 +418,25 @@ async function observe(
 }
 
 /** Explain an error of the SDK in mcpc's terms; its own errors pass through. */
-function toMcpcError(error: unknown, what: string, eventName?: string): Error {
+function toMcpcError(error: unknown, what: string, eventName?: string, url?: string): Error {
   if (error instanceof McpError) return error;
+  // The same class whether the SDK's extension or mcpc sent the request
+  const eventsError =
+    error instanceof ProtocolError ? EventsError.fromProtocolError(error) : undefined;
   const { message, cause, code } = error as Error & { code?: unknown };
   const details = { originalError: error };
   if (error instanceof NoCompatibleDeliveryModeError) {
     return new ServerError(
-      `Event type ${eventName} is delivered only by webhook, which mcpc does not support yet`,
+      `The server sends ${eventName} events only to webhooks. Use events-subscribe to register one`,
       details
     );
   }
-  if (error instanceof EventsError && error.kind === 'notFound') {
-    return new ServerError(
-      `Event type not found: ${eventName}. Use events-list to see the ones the server has`,
-      details
-    );
+  if (eventsError?.kind === 'notFound') return eventTypeNotFound(eventName, details);
+  if (eventsError?.kind === 'callbackEndpointError') {
+    const { reason } = (eventsError.data ?? {}) as { reason?: unknown };
+    return new ServerError(webhookProblem(url, reason), details);
   }
-  if (error instanceof EventsError && error.kind === 'invalidParams') {
+  if (eventsError?.kind === 'invalidParams') {
     return new ServerError(
       `The server rejected the request for ${eventName} events: ${message}. ` +
         `Use "events-get ${eventName}" to see its arguments`,

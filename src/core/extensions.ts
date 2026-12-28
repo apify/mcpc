@@ -135,7 +135,7 @@ export const MCP_EXTENSIONS: readonly McpExtension[] = [
     id: EVENTS_EXTENSION_KEY,
     label: 'events',
     support: 'full',
-    note: 'mcpc @session events-list / events-get / events-poll / events-stream, on MCP 2026-07-28 connections',
+    note: 'mcpc @session events-list / events-get / events-poll / events-stream / events-subscribe / events-unsubscribe, on MCP 2026-07-28 connections',
     declaredByClient: true,
     declaredBySdk: true,
   },
