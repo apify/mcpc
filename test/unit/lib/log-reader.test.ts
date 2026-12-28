@@ -492,6 +492,25 @@ describe('followLog', () => {
     }
   });
 
+  it('keeps a multi-byte character whole when its bytes arrive in separate writes', async () => {
+    const path = join(homeDir, 'logs', 'bridge-@x.log');
+    await writeFile(path, '');
+    const seen: string[] = [];
+    const sub = followLog('@x', (l) => seen.push(l), { pollIntervalMillis: 50 });
+    try {
+      await sleep(100);
+      // "é" is two bytes in UTF-8 (0xC3 0xA9); the first read ends between them.
+      const bytes = Buffer.from('café\n', 'utf8');
+      await appendFile(path, bytes.subarray(0, 4));
+      await sleep(100);
+      await appendFile(path, bytes.subarray(4));
+      await waitFor(() => seen.length >= 1);
+      expect(seen).toEqual(['café']);
+    } finally {
+      await sub.stop();
+    }
+  });
+
   it('detects rotation (file replaced with smaller content)', async () => {
     const path = join(homeDir, 'logs', 'bridge-@x.log');
     await writeFile(path, 'pre\n');

@@ -154,6 +154,7 @@ mcpc/
   - Completions: `completion-complete` (argument suggestions for prompts and resource templates)
   - Tasks: `tasks-list`, `tasks-get`, `tasks-result`, `tasks-cancel`
   - Skills: `skills-list`, `skills-get` (io.modelcontextprotocol/skills extension, 2026-07-28+)
+  - Raw requests: `request <method>` (any JSON-RPC request, result printed verbatim; methods that act or change state and have their own command, plus connection-level ones, are refused by `src/core/raw-request.ts`)
   - Other: `grep`, `logs`, `ping`, `logging-set-level`, `restart`, `close`, `help`
 - `mcpc connect <server> @<name>` - Create a named persistent session (also bulk: `mcpc connect <file>` for all config entries, `mcpc connect` for auto-discovered configs; `--proxy` exposes the session as a local MCP HTTP server)
 - `mcpc login <server> [--profile <name>]` - Login via OAuth and save auth profile (`--grant client-credentials` for non-interactive M2M auth, `--grant id-jag` for enterprise-managed authorization via the corporate IdP)
@@ -300,7 +301,7 @@ Implements [MCP security best practices](https://modelcontextprotocol.io/specifi
 - `~/.mcpc/` and subdirectories created with mode `0700` (owner-only) via `ensureDir()`
 - File locking (`proper-lockfile`) for concurrent access safety
 - Atomic file writes (temp file + rename) to prevent corruption
-- IPC messages capped at 10 MB to prevent memory exhaustion; either end answers an oversized message with an ordinary error instead of sending it, so the cap never looks like a bridge crash
+- IPC messages capped at 100 MB to prevent memory exhaustion; either end answers an oversized message with an ordinary error instead of sending it, so the cap never looks like a bridge crash
 
 **Security development guidelines:**
 When making changes, follow these rules to maintain the security posture:
@@ -335,7 +336,7 @@ When making changes, follow these rules to maintain the security posture:
 2. Server responds with agreed version and server capabilities
 3. Client sends `initialized` notification to activate session
 
-**Era-dependent behavior in mcpc:** `ping` maps to `server/discover` on modern connections; `logging-set-level` is 2025-11-25-only; `resources-subscribe` uses `subscriptions/listen` on modern connections and `resources/subscribe` on legacy ones. The task commands speak the 2025-11-25 core tasks feature on legacy connections and the `io.modelcontextprotocol/tasks` extension on modern ones. SDK 2.4.0 has no client API for the extension; it lets `tasks/get` and `tasks/cancel` through its era gate when issued via `client.request()` with an explicit result schema and sets their `Mcp-Name` header, so mcpc issues them itself with the validators in `src/core/tasks-schema.ts`. The one thing the SDK still rejects, a `tools/call` answered with `resultType: "task"`, is rewritten before it decodes it by `src/core/tasks-result-shim.ts`, installed through the SDK client's `_onresponse` hook (read its header before touching task code; it is the one module to delete once the SDK ships `client/ext/tasks`). Under the extension task creation is the server's decision, so `tools-call` handles a task answer even without `--task`, `--detach` may return the tool result, and `tasks-list` shows the tasks the session created (there is no `tasks/list`).
+**Era-dependent behavior in mcpc:** `ping` maps to `server/discover` on modern connections; `logging-set-level` is 2025-11-25-only; `resources-subscribe` uses `subscriptions/listen` on modern connections and `resources/subscribe` on legacy ones. The task commands speak the 2025-11-25 core tasks feature on legacy connections and the `io.modelcontextprotocol/tasks` extension on modern ones. SDK 2.6.0 ships an experimental client API for the extension (`client/ext/tasks`), which mcpc has not adopted yet; the base client lets `tasks/get` and `tasks/cancel` through its era gate when issued via `client.request()` with an explicit result schema and sets their `Mcp-Name` header, so mcpc issues them itself with the validators in `src/core/tasks-schema.ts`. The one thing the SDK still rejects, a `tools/call` answered with `resultType: "task"`, is rewritten before it decodes it by `src/core/tasks-result-shim.ts`, installed through the SDK client's `_onresponse` hook (read its header before touching task code; it is the one module to delete when mcpc adopts `client/ext/tasks`). Under the extension task creation is the server's decision, so `tools-call` handles a task answer even without `--task`, `--detach` may return the tool result, and `tasks-list` shows the tasks the session created (there is no `tasks/list`).
 
 **One server-details shape for both eras:** `ServerDetails` (`src/lib/types.ts`) reconciles `InitializeResult` and `DiscoverResult` — the fields both carry (`protocolVersion`, `capabilities`, `serverInfo`, `instructions`) plus the discover-only `supportedVersions` and `_meta`, which are absent on legacy connections. It is what `mcpc connect --json`, `mcpc @session --json` and `restart --json` print, and what the bridge persists in `sessions.json` (so a resumed session, which skips the handshake, can still report all of it). Never fabricate an era's missing field — a legacy connection has no `supportedVersions` because the server never advertised one.
 
@@ -440,6 +441,8 @@ Environment variable substitution supported: `${VAR_NAME}`
 - Real MCP server implementations
 - Cross-runtime testing (Node.js and Bun)
 - Protocol-version matrix: the suites run against two test servers — `test/e2e/server/index.ts` (MCP SDK v1, protocol 2025-11-25) and `test/e2e/server/index-v2.ts` (MCP SDK v2, pure 2026-07-28, legacy requests rejected) — selected via `./test/e2e/run.sh --server-protocol legacy|modern` (default: legacy). Both serve the same surface from shared `fixtures.ts`; era-specific suites skip themselves with `require_server_protocol <era>`. Each future MCP revision adds a matrix column instead of a rewrite.
+- Upgrade path: `test/e2e/suites/upgrade/from-release.test.sh` installs the last published release from npm (`E2E_UPGRADE_FROM` picks another version), creates sessions and a wallet with it, then drives the same home directory with the build under test. It is the only suite that sees state the new code did not write — extend it whenever a change alters what is stored in `sessions.json`, `profiles.json` or the keychain, or how an existing session is restarted. Skipped without network access, a failure when `CI` is set.
+- Interactive OAuth: `test/e2e/suites/auth/oauth-flow.test.sh` runs the real `mcpc login` against a mock authorization server in the test server (`OAUTH_AUTH_CODE=true`, see `handleAuthCodeEndpoints()` in `fixtures.ts`). A script named like the browser launcher (`xdg-open`/`open`) sits first on `PATH` and follows the redirect to the loopback callback; stdin is not a terminal, so the "Press Enter" prompt is skipped. No production code knows about the test. The conformance adapter drives the upstream interactive `auth/*` scenarios the same way. Extend the suite whenever `login`, the callback server, token refresh or what a profile stores changes. Skipped on Windows, where the browser is opened through `rundll32`.
 - Skips must never look like passes: a suite that bails out early does so via `skip_suite <reason>` (which `require_server_protocol` uses), writing a `.skipped` marker that makes `run.sh` report it as `⊘` and count it in the `Skipped:` summary line. Any new whole-suite bail-out must use `skip_suite` too — a silent `exit 0` would render a green `✓` and hide a whole missing matrix column.
 
 **Test utilities:**
@@ -664,7 +667,7 @@ The same applies to the comparison image `docs/images/related-work.svg`, which i
 - **Commits** and **Active**: full (not `--depth`) `git clone` of each repo into the scratchpad (public git reads work in cloud sessions), then `git rev-list --count HEAD` on the default branch and `git log -1 --format=%cs`. ⚠️ means the last commit is 3+ months old.
 - **Stars**: the GitHub repo page ("N stars" in the sidebar), written as-is below 1000 and as one-decimal `k` above (`2,405` → `2.4k`).
 - **Contrib**: the number GitHub itself shows, from `https://github.com/<owner>/<repo>/contributors_list?deferred=true` ("Contributors N"). Not the REST `/contributors` API: it counts differently (off by one or two, more with `anon=1`).
-- **MCP**: only re-check repos whose dependency files changed since the last refresh (`git log --since=<last refresh> -- package.json go.mod pyproject.toml uv.lock ...`), then read the pinned SDK version from the lockfile.
+- **MCP version**: only re-check repos whose dependency files changed since the last refresh (`git log --since=<last refresh> -- package.json go.mod pyproject.toml uv.lock ...`), then read the pinned SDK version from the lockfile.
 - **Tooling**: in cloud sessions `api.github.com` and `github.com` are blocked for `curl`, so fetch the two GitHub pages with the built-in WebFetch tool. Do not use the `apify/web-fetch` MCP tool: every call and every result read needs a fresh approval. Locally, `gh api` works for stars.
 - Follow renamed repos (a clone or page redirect means the repo moved) and update the link, keep rows ordered by stars after mcpc, update the `as of <date>` comment above the table, and keep the column alignment Prettier would produce (README.md is outside the Prettier lint scope, so don't run `prettier --write` on it; that reformats every other table). Then regenerate the SVG as described above.
 
@@ -853,7 +856,7 @@ The `CHANGELOG.md` file follows [Keep a Changelog](https://keepachangelog.com/en
 - `Fixed` - Bug fixes
 - `Security` - Vulnerability fixes
 
-**Release summary line:** keep one plain-text sentence (~120 characters, user-facing) right under `## [Unreleased]`, above the first `###` heading, and update it as entries are added. The release workflow puts it at the top of the GitHub release body, which is what the release URL's social preview card shows.
+**Release summary line:** keep one plain-text sentence (~120 characters, user-facing) right under `## [Unreleased]`, above the first `###` heading. The release workflow puts it at the top of the GitHub release body, which is what the release URL's social preview card shows. Only the maintainer (GitHub user `jancurn`) updates this line: if every PR rewrote it, contributors' PRs would keep conflicting on it. Unless the change is jancurn's own (the PR author, or the user you are working for), add your entries under the `###` headings and leave the summary line untouched; the maintainer refreshes it before each release.
 
 **Example entry:**
 
@@ -874,7 +877,7 @@ Faster tool calls and a fix for empty server responses.
 **Before each release**, Claude should:
 
 1. Review all commits since the last release: `git log $(git describe --tags --abbrev=0)..HEAD --oneline`
-2. Ensure all significant changes are documented in `[Unreleased]`, and that it opens with an up-to-date one-line summary
+2. Ensure all significant changes are documented in `[Unreleased]`, and that it opens with an up-to-date one-line summary (the summary line is the maintainer's, see above)
 3. The release script will automatically move `[Unreleased]` entries to the new version section
 
 **Important:** The changelog is for **users reading release notes**. Only include entries that a user would care about. Do not add entries for: new warnings or deprecation notices on existing commands, minor help text or `--help` output changes, test infrastructure (new tests, test refactors), CI/CD workflow changes, internal refactors, or cosmetic tweaks. When in doubt, leave it out.

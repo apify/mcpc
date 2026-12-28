@@ -19,6 +19,8 @@ import {
   preProcessSkillArgv,
   preProcessX402Argv,
   parseProxyArg,
+  getTimeoutArg,
+  extractOptions,
 } from '../../../src/cli/parser.js';
 import { ClientError } from '../../../src/lib/errors.js';
 
@@ -567,6 +569,8 @@ describe('suggestCommand', () => {
     'skills-get',
     'prompts-list',
     'prompts-get',
+    'tasks-list',
+    'tasks-get',
     'connect',
     'login',
     'help',
@@ -579,15 +583,17 @@ describe('suggestCommand', () => {
     expect(suggestCommand('list-skills', commands)).toBe('skills-list');
   });
 
-  it('suggests list command for bare prefix (tools, resources, prompts, skills)', () => {
+  it('suggests list command for bare prefix (tools, resources, prompts, skills, tasks)', () => {
     expect(suggestCommand('tools', commands)).toBe('tools-list');
     expect(suggestCommand('resources', commands)).toBe('resources-list');
     expect(suggestCommand('prompts', commands)).toBe('prompts-list');
     expect(suggestCommand('skills', commands)).toBe('skills-list');
+    expect(suggestCommand('tasks', commands)).toBe('tasks-list');
     // Case-insensitive
     expect(suggestCommand('TOOLS', commands)).toBe('tools-list');
     expect(suggestCommand('Resources', commands)).toBe('resources-list');
     expect(suggestCommand('Skills', commands)).toBe('skills-list');
+    expect(suggestCommand('Tasks', commands)).toBe('tasks-list');
   });
 
   it('suggests the closest match for typos', () => {
@@ -906,5 +912,19 @@ describe('preProcessSkillArgv', () => {
 
   it('leaves argv without `--skill` untouched', () => {
     expect(preProcessSkillArgv([...head, 'help'])).toEqual([...head, 'help']);
+  });
+});
+
+describe('getTimeoutArg', () => {
+  it('reads both spellings of --timeout', () => {
+    expect(getTimeoutArg(['node', 'mcpc', '@s', '--timeout', '5'])).toBe('5');
+    expect(getTimeoutArg(['node', 'mcpc', '@s', '--timeout=5'])).toBe('5');
+    expect(getTimeoutArg(['node', 'mcpc', '@s', '--timeout=abc'])).toBe('abc');
+    expect(getTimeoutArg(['node', 'mcpc', '@s'])).toBeUndefined();
+  });
+
+  it('feeds extractOptions, so --timeout=<secs> is not silently dropped', () => {
+    expect(extractOptions(['node', 'mcpc', '@s', '--timeout=5']).timeoutSecs).toBe(5);
+    expect(extractOptions(['node', 'mcpc', '@s', '--timeout=abc']).timeoutSecs).toBeNaN();
   });
 });

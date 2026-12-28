@@ -36,6 +36,7 @@ import {
   MCP_SESSION_ID_ARG_PREFIX,
 } from './utils.js';
 import { updateSession, getSession } from './sessions.js';
+import { isSupportedProtocolVersion } from '../core/protocol.js';
 import { createLogger } from './logger.js';
 import {
   ClientError,
@@ -246,7 +247,11 @@ export async function startBridge(options: StartBridgeOptions): Promise<StartBri
   } else if (mcpSessionId) {
     args.push(`${MCP_SESSION_ID_ARG_PREFIX}${mcpSessionId}`);
     logger.debug(`Passing MCP session ID for resumption: ${mcpSessionId}`);
-    if (protocolVersion) {
+    // Negotiated with the server and read back from sessions.json: pass it on only when
+    // it is a version mcpc knows, so it can never be read as another bridge flag either.
+    if (protocolVersion && !isSupportedProtocolVersion(protocolVersion)) {
+      logger.warn('Stored protocol version is not a supported one, not passing it to the bridge');
+    } else if (protocolVersion) {
       args.push('--protocol-version', protocolVersion);
       logger.debug(`Passing negotiated protocol version for resumption: ${protocolVersion}`);
     }
@@ -599,20 +604,7 @@ export async function restartBridge(sessionName: string): Promise<StartBridgeRes
   delete serverConfig.env;
 
   // Retrieve transport headers from keychain for failover, and cross-check them
-  let headers: Record<string, string> | undefined;
-  const expectedHeaderKeys = session.server.headers ? Object.keys(session.server.headers) : [];
-  if (expectedHeaderKeys.length > 0) {
-    headers = await readKeychainSessionHeaders(sessionName);
-    const retrievedHeaderKeys = new Set(Object.keys(headers || {}));
-    const missingKeys = expectedHeaderKeys.filter((key) => !retrievedHeaderKeys.has(key));
-    if (missingKeys.length > 0) {
-      throw new ClientError(
-        `Missing HTTP header(s) in keychain for session ${sessionName}: ${missingKeys.join(', ')}. ` +
-          `The session may need to be recreated with "mcpc ${sessionName} close" followed by a new connect.`
-      );
-    }
-    logger.debug(`Retrieved ${expectedHeaderKeys.length} headers from keychain for failover`);
-  }
+  const headers = await loadSessionHeaders(sessionName, session.server.headers);
 
   // Retrieve the stdio server's env from the keychain the same way
   const env = await loadSessionEnv(sessionName, session.server.env);
@@ -782,6 +774,33 @@ export async function loadAuthCredentials(
   }
 
   return credentials;
+}
+
+/**
+ * Read a session's HTTP headers from the keychain and cross-check them against the header
+ * names recorded in sessions.json. A session whose stored headers cannot be found must not
+ * be restarted without them: that would silently drop its credentials.
+ */
+export async function loadSessionHeaders(
+  sessionName: string,
+  storedHeaders: Record<string, string> | undefined
+): Promise<Record<string, string> | undefined> {
+  const expectedKeys = storedHeaders ? Object.keys(storedHeaders) : [];
+  if (expectedKeys.length === 0) {
+    return undefined;
+  }
+
+  const headers = await readKeychainSessionHeaders(sessionName);
+  const retrievedKeys = new Set(Object.keys(headers || {}));
+  const missingKeys = expectedKeys.filter((key) => !retrievedKeys.has(key));
+  if (missingKeys.length > 0) {
+    throw new ClientError(
+      `Missing HTTP header(s) in keychain for session ${sessionName}: ${missingKeys.join(', ')}. ` +
+        `The session may need to be recreated with "mcpc ${sessionName} close" followed by a new connect.`
+    );
+  }
+  logger.debug(`Retrieved ${expectedKeys.length} headers from keychain`);
+  return headers;
 }
 
 /**

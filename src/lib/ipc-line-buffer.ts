@@ -5,8 +5,12 @@ import { StringDecoder } from 'node:string_decoder';
  * in UTF-16 code units as counted by `String.length`. Both ends refuse to *send* a
  * larger frame and answer with an ordinary error instead, so the receive-side cap,
  * which drops the connection, is only a memory backstop.
+ *
+ * Sized for tools that return images inline as base64 (#513). Deliberately not
+ * configurable: the bridge outlives the command that spawned it, so an environment
+ * variable set on a later command would change only one end.
  */
-export const MAX_IPC_MESSAGE_CHARS = 10 * 1024 * 1024;
+export const MAX_IPC_MESSAGE_CHARS = 100 * 1024 * 1024;
 
 /** Human-readable "<what> is too large" text shared by both ends of the socket. */
 export function ipcMessageTooLargeText(what: string, chars: number): string {
@@ -23,35 +27,41 @@ export function ipcMessageTooLargeText(what: string, chars: number): string {
  */
 export class IpcLineBuffer {
   private decoder = new StringDecoder('utf8');
-  private buffer = '';
+  private lines: string[] = [];
+  private partial = '';
 
+  /**
+   * Only the new chunk is searched for newlines. Searching everything received so
+   * far would make V8 flatten the whole string on every chunk, which is quadratic:
+   * close to a minute for a 100 MB frame.
+   */
   append(chunk: Buffer | string): void {
-    this.buffer += typeof chunk === 'string' ? chunk : this.decoder.write(chunk);
+    const text = typeof chunk === 'string' ? chunk : this.decoder.write(chunk);
+    const [head = '', ...rest] = text.split('\n');
+    this.partial += head;
+    for (const part of rest) {
+      this.lines.push(this.partial);
+      this.partial = part;
+    }
   }
 
   /**
-   * True when the frame still being assembled (what is left after `drainLines()`)
-   * is already over the cap. Check it after draining: complete frames queued
-   * behind each other must not count against a single frame's limit.
+   * True when the frame still being assembled is over the cap. Complete frames
+   * waiting for `drainLines()` do not count against a single frame's limit.
    */
   get overflowed(): boolean {
-    return this.buffer.length > MAX_IPC_MESSAGE_CHARS;
+    return this.partial.length > MAX_IPC_MESSAGE_CHARS;
   }
 
   drainLines(): string[] {
-    const lines: string[] = [];
-    let newlineIndex: number;
-
-    while ((newlineIndex = this.buffer.indexOf('\n')) !== -1) {
-      lines.push(this.buffer.slice(0, newlineIndex));
-      this.buffer = this.buffer.slice(newlineIndex + 1);
-    }
-
+    const lines = this.lines;
+    this.lines = [];
     return lines;
   }
 
   clear(): void {
     this.decoder = new StringDecoder('utf8');
-    this.buffer = '';
+    this.lines = [];
+    this.partial = '';
   }
 }

@@ -11,7 +11,7 @@
 </style>
 <rect class="bg" width="1263" height="892"/>
 <rect class="hl" x="16" y="150" width="1231" height="36"/>
-<text class="bold" transform="translate(373 140) rotate(-90)">MCP</text>
+<text class="bold" transform="translate(373 140) rotate(-90)">MCP version</text>
 <text class="bold" transform="translate(440 140) rotate(-90)">Active</text>
 <text class="bold" transform="translate(492 140) rotate(-90)">Lang</text>
 <text class="bold" transform="translate(554 140) rotate(-90)">Stars</text>
@@ -37,8 +37,8 @@
 <rect class="ok" x="431" y="159" width="18" height="18" rx="4"/><path class="mark" d="M435 168.5 l3.5 3.5 l6.5 -7.5"/>
 <text class="bold" x="469" y="168" text-anchor="start">TS</text>
 <text class="bold" x="573" y="168" text-anchor="end">1.1k</text>
-<text class="bold" x="624" y="168" text-anchor="end">823</text>
-<text class="bold" x="667" y="168" text-anchor="end">22</text>
+<text class="bold" x="624" y="168" text-anchor="end">855</text>
+<text class="bold" x="667" y="168" text-anchor="end">25</text>
 <rect class="ok" x="687" y="159" width="18" height="18" rx="4"/><path class="mark" d="M691 168.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="725" y="159" width="18" height="18" rx="4"/><path class="mark" d="M729 168.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="763" y="159" width="18" height="18" rx="4"/><path class="mark" d="M767 168.5 l3.5 3.5 l6.5 -7.5"/>
@@ -58,8 +58,8 @@
 <text x="335" y="204" text-anchor="start">2026-07-28</text>
 <rect class="ok" x="431" y="195" width="18" height="18" rx="4"/><path class="mark" d="M435 204.5 l3.5 3.5 l6.5 -7.5"/>
 <text x="469" y="204" text-anchor="start">TS</text>
-<text x="573" y="204" text-anchor="end">11.2k</text>
-<text x="624" y="204" text-anchor="end">4815</text>
+<text x="573" y="204" text-anchor="end">11.5k</text>
+<text x="624" y="204" text-anchor="end">5416</text>
 <text x="667" y="204" text-anchor="end">140</text>
 <rect class="ok" x="687" y="195" width="18" height="18" rx="4"/><path class="mark" d="M691 204.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="725" y="195" width="18" height="18" rx="4"/><path class="mark" d="M729 204.5 l3.5 3.5 l6.5 -7.5"/>
@@ -80,9 +80,9 @@
 <text x="335" y="240" text-anchor="start">2026-07-28</text>
 <rect class="ok" x="431" y="231" width="18" height="18" rx="4"/><path class="mark" d="M435 240.5 l3.5 3.5 l6.5 -7.5"/>
 <text x="469" y="240" text-anchor="start">TS</text>
-<text x="573" y="240" text-anchor="end">5.1k</text>
-<text x="624" y="240" text-anchor="end">1021</text>
-<text x="667" y="240" text-anchor="end">62</text>
+<text x="573" y="240" text-anchor="end">5.2k</text>
+<text x="624" y="240" text-anchor="end">1052</text>
+<text x="667" y="240" text-anchor="end">72</text>
 <rect class="ok" x="687" y="231" width="18" height="18" rx="4"/><path class="mark" d="M691 240.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="725" y="231" width="18" height="18" rx="4"/><path class="mark" d="M729 240.5 l3.5 3.5 l6.5 -7.5"/>
 <text class="dim" x="772" y="240" text-anchor="middle">—</text>
@@ -98,35 +98,35 @@
 <text class="dim" x="1152" y="240" text-anchor="middle">—</text>
 <text class="dim" x="1190" y="240" text-anchor="middle">—</text>
 <text class="dim" x="1228" y="240" text-anchor="middle">—</text>
-<text x="26" y="276" text-anchor="start">knowsuchagency/mcp2cli</text>
-<text x="335" y="276" text-anchor="start">2025-11-25</text>
+<text x="26" y="276" text-anchor="start">openai/mcpfs</text>
+<text x="335" y="276" text-anchor="start">2026-07-28</text>
 <rect class="ok" x="431" y="267" width="18" height="18" rx="4"/><path class="mark" d="M435 276.5 l3.5 3.5 l6.5 -7.5"/>
-<text x="469" y="276" text-anchor="start">Python</text>
-<text x="573" y="276" text-anchor="end">2.4k</text>
-<text x="624" y="276" text-anchor="end">195</text>
-<text x="667" y="276" text-anchor="end">26</text>
+<text x="469" y="276" text-anchor="start">Rust</text>
+<text x="573" y="276" text-anchor="end">3.9k</text>
+<text x="624" y="276" text-anchor="end">1</text>
+<text x="667" y="276" text-anchor="end">1</text>
 <rect class="ok" x="687" y="267" width="18" height="18" rx="4"/><path class="mark" d="M691 276.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="725" y="267" width="18" height="18" rx="4"/><path class="mark" d="M729 276.5 l3.5 3.5 l6.5 -7.5"/>
-<rect class="ok" x="763" y="267" width="18" height="18" rx="4"/><path class="mark" d="M767 276.5 l3.5 3.5 l6.5 -7.5"/>
+<text class="dim" x="772" y="276" text-anchor="middle">—</text>
 <text class="dim" x="810" y="276" text-anchor="middle">—</text>
-<text class="dim" x="848" y="276" text-anchor="middle">—</text>
+<rect class="ok" x="839" y="267" width="18" height="18" rx="4"/><path class="mark" d="M843 276.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="877" y="267" width="18" height="18" rx="4"/><path class="mark" d="M881 276.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="915" y="267" width="18" height="18" rx="4"/><path class="mark" d="M919 276.5 l3.5 3.5 l6.5 -7.5"/>
-<rect class="ok" x="953" y="267" width="18" height="18" rx="4"/><path class="mark" d="M957 276.5 l3.5 3.5 l6.5 -7.5"/>
-<rect class="ok" x="991" y="267" width="18" height="18" rx="4"/><path class="mark" d="M995 276.5 l3.5 3.5 l6.5 -7.5"/>
+<text class="dim" x="962" y="276" text-anchor="middle">—</text>
+<text class="dim" x="1000" y="276" text-anchor="middle">—</text>
 <text class="dim" x="1038" y="276" text-anchor="middle">—</text>
 <rect class="ok" x="1067" y="267" width="18" height="18" rx="4"/><path class="mark" d="M1071 276.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="1105" y="267" width="18" height="18" rx="4"/><path class="mark" d="M1109 276.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="1143" y="267" width="18" height="18" rx="4"/><path class="mark" d="M1147 276.5 l3.5 3.5 l6.5 -7.5"/>
 <text class="dim" x="1190" y="276" text-anchor="middle">—</text>
 <text class="dim" x="1228" y="276" text-anchor="middle">—</text>
-<text x="26" y="312" text-anchor="start">IBM/mcp-cli</text>
-<text x="335" y="312" text-anchor="start">2025-06-18</text>
-<path class="warn" d="M440 303 L450 320 L430 320 Z" stroke-linejoin="round"/><rect class="warn-mark" x="439" y="309" width="2" height="6" rx="1"/><circle class="warn-mark" cx="440" cy="317" r="1.2"/>
+<text x="26" y="312" text-anchor="start">knowsuchagency/mcp2cli</text>
+<text x="335" y="312" text-anchor="start">2025-11-25</text>
+<rect class="ok" x="431" y="303" width="18" height="18" rx="4"/><path class="mark" d="M435 312.5 l3.5 3.5 l6.5 -7.5"/>
 <text x="469" y="312" text-anchor="start">Python</text>
-<text x="573" y="312" text-anchor="end">2.0k</text>
-<text x="624" y="312" text-anchor="end">800</text>
-<text x="667" y="312" text-anchor="end">22</text>
+<text x="573" y="312" text-anchor="end">2.5k</text>
+<text x="624" y="312" text-anchor="end">221</text>
+<text x="667" y="312" text-anchor="end">28</text>
 <rect class="ok" x="687" y="303" width="18" height="18" rx="4"/><path class="mark" d="M691 312.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="725" y="303" width="18" height="18" rx="4"/><path class="mark" d="M729 312.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="763" y="303" width="18" height="18" rx="4"/><path class="mark" d="M767 312.5 l3.5 3.5 l6.5 -7.5"/>
@@ -135,13 +135,13 @@
 <rect class="ok" x="877" y="303" width="18" height="18" rx="4"/><path class="mark" d="M881 312.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="915" y="303" width="18" height="18" rx="4"/><path class="mark" d="M919 312.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="953" y="303" width="18" height="18" rx="4"/><path class="mark" d="M957 312.5 l3.5 3.5 l6.5 -7.5"/>
-<text class="dim" x="1000" y="312" text-anchor="middle">—</text>
+<rect class="ok" x="991" y="303" width="18" height="18" rx="4"/><path class="mark" d="M995 312.5 l3.5 3.5 l6.5 -7.5"/>
 <text class="dim" x="1038" y="312" text-anchor="middle">—</text>
 <rect class="ok" x="1067" y="303" width="18" height="18" rx="4"/><path class="mark" d="M1071 312.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="1105" y="303" width="18" height="18" rx="4"/><path class="mark" d="M1109 312.5 l3.5 3.5 l6.5 -7.5"/>
-<text class="dim" x="1152" y="312" text-anchor="middle">—</text>
+<rect class="ok" x="1143" y="303" width="18" height="18" rx="4"/><path class="mark" d="M1147 312.5 l3.5 3.5 l6.5 -7.5"/>
 <text class="dim" x="1190" y="312" text-anchor="middle">—</text>
-<rect class="ok" x="1219" y="303" width="18" height="18" rx="4"/><path class="mark" d="M1223 312.5 l3.5 3.5 l6.5 -7.5"/>
+<text class="dim" x="1228" y="312" text-anchor="middle">—</text>
 <text x="26" y="348" text-anchor="start">f/mcptools</text>
 <text x="335" y="348" text-anchor="start">2024-11-05</text>
 <path class="warn" d="M440 339 L450 356 L430 356 Z" stroke-linejoin="round"/><rect class="warn-mark" x="439" y="345" width="2" height="6" rx="1"/><circle class="warn-mark" cx="440" cy="353" r="1.2"/>
@@ -212,7 +212,7 @@
 <text x="335" y="456" text-anchor="start">2025-11-25</text>
 <path class="warn" d="M440 447 L450 464 L430 464 Z" stroke-linejoin="round"/><rect class="warn-mark" x="439" y="453" width="2" height="6" rx="1"/><circle class="warn-mark" cx="440" cy="461" r="1.2"/>
 <text x="469" y="456" text-anchor="start">Go</text>
-<text x="573" y="456" text-anchor="end">668</text>
+<text x="573" y="456" text-anchor="end">670</text>
 <text x="624" y="456" text-anchor="end">60</text>
 <text x="667" y="456" text-anchor="end">1</text>
 <rect class="ok" x="687" y="447" width="18" height="18" rx="4"/><path class="mark" d="M691 456.5 l3.5 3.5 l6.5 -7.5"/>
@@ -230,21 +230,21 @@
 <rect class="ok" x="1143" y="447" width="18" height="18" rx="4"/><path class="mark" d="M1147 456.5 l3.5 3.5 l6.5 -7.5"/>
 <text class="dim" x="1190" y="456" text-anchor="middle">—</text>
 <text class="dim" x="1228" y="456" text-anchor="middle">—</text>
-<text x="26" y="492" text-anchor="start">wong2/mcp-cli</text>
-<text x="335" y="492" text-anchor="start">2025-11-25</text>
-<path class="warn" d="M440 483 L450 500 L430 500 Z" stroke-linejoin="round"/><rect class="warn-mark" x="439" y="489" width="2" height="6" rx="1"/><circle class="warn-mark" cx="440" cy="497" r="1.2"/>
-<text x="469" y="492" text-anchor="start">JS</text>
-<text x="573" y="492" text-anchor="end">447</text>
-<text x="624" y="492" text-anchor="end">67</text>
-<text x="667" y="492" text-anchor="end">7</text>
+<text x="26" y="492" text-anchor="start">activeing123/mcptoon</text>
+<text x="335" y="492" text-anchor="start">2026-07-28</text>
+<rect class="ok" x="431" y="483" width="18" height="18" rx="4"/><path class="mark" d="M435 492.5 l3.5 3.5 l6.5 -7.5"/>
+<text x="469" y="492" text-anchor="start">Python</text>
+<text x="573" y="492" text-anchor="end">451</text>
+<text x="624" y="492" text-anchor="end">594</text>
+<text x="667" y="492" text-anchor="end">6</text>
 <rect class="ok" x="687" y="483" width="18" height="18" rx="4"/><path class="mark" d="M691 492.5 l3.5 3.5 l6.5 -7.5"/>
-<rect class="ok" x="725" y="483" width="18" height="18" rx="4"/><path class="mark" d="M729 492.5 l3.5 3.5 l6.5 -7.5"/>
-<rect class="ok" x="763" y="483" width="18" height="18" rx="4"/><path class="mark" d="M767 492.5 l3.5 3.5 l6.5 -7.5"/>
+<text class="dim" x="734" y="492" text-anchor="middle">—</text>
+<text class="dim" x="772" y="492" text-anchor="middle">—</text>
 <text class="dim" x="810" y="492" text-anchor="middle">—</text>
 <text class="dim" x="848" y="492" text-anchor="middle">—</text>
-<text class="dim" x="886" y="492" text-anchor="middle">—</text>
+<rect class="ok" x="877" y="483" width="18" height="18" rx="4"/><path class="mark" d="M881 492.5 l3.5 3.5 l6.5 -7.5"/>
 <text class="dim" x="924" y="492" text-anchor="middle">—</text>
-<rect class="ok" x="953" y="483" width="18" height="18" rx="4"/><path class="mark" d="M957 492.5 l3.5 3.5 l6.5 -7.5"/>
+<text class="dim" x="962" y="492" text-anchor="middle">—</text>
 <text class="dim" x="1000" y="492" text-anchor="middle">—</text>
 <text class="dim" x="1038" y="492" text-anchor="middle">—</text>
 <rect class="ok" x="1067" y="483" width="18" height="18" rx="4"/><path class="mark" d="M1071 492.5 l3.5 3.5 l6.5 -7.5"/>
@@ -252,21 +252,21 @@
 <text class="dim" x="1152" y="492" text-anchor="middle">—</text>
 <text class="dim" x="1190" y="492" text-anchor="middle">—</text>
 <text class="dim" x="1228" y="492" text-anchor="middle">—</text>
-<text x="26" y="528" text-anchor="start">activeing123/mcptoon</text>
-<text x="335" y="528" text-anchor="start">2026-07-28</text>
-<rect class="ok" x="431" y="519" width="18" height="18" rx="4"/><path class="mark" d="M435 528.5 l3.5 3.5 l6.5 -7.5"/>
-<text x="469" y="528" text-anchor="start">Python</text>
-<text x="573" y="528" text-anchor="end">422</text>
-<text x="624" y="528" text-anchor="end">535</text>
-<text x="667" y="528" text-anchor="end">5</text>
+<text x="26" y="528" text-anchor="start">wong2/mcp-cli</text>
+<text x="335" y="528" text-anchor="start">2025-11-25</text>
+<path class="warn" d="M440 519 L450 536 L430 536 Z" stroke-linejoin="round"/><rect class="warn-mark" x="439" y="525" width="2" height="6" rx="1"/><circle class="warn-mark" cx="440" cy="533" r="1.2"/>
+<text x="469" y="528" text-anchor="start">JS</text>
+<text x="573" y="528" text-anchor="end">446</text>
+<text x="624" y="528" text-anchor="end">67</text>
+<text x="667" y="528" text-anchor="end">7</text>
 <rect class="ok" x="687" y="519" width="18" height="18" rx="4"/><path class="mark" d="M691 528.5 l3.5 3.5 l6.5 -7.5"/>
-<text class="dim" x="734" y="528" text-anchor="middle">—</text>
-<text class="dim" x="772" y="528" text-anchor="middle">—</text>
+<rect class="ok" x="725" y="519" width="18" height="18" rx="4"/><path class="mark" d="M729 528.5 l3.5 3.5 l6.5 -7.5"/>
+<rect class="ok" x="763" y="519" width="18" height="18" rx="4"/><path class="mark" d="M767 528.5 l3.5 3.5 l6.5 -7.5"/>
 <text class="dim" x="810" y="528" text-anchor="middle">—</text>
 <text class="dim" x="848" y="528" text-anchor="middle">—</text>
-<rect class="ok" x="877" y="519" width="18" height="18" rx="4"/><path class="mark" d="M881 528.5 l3.5 3.5 l6.5 -7.5"/>
+<text class="dim" x="886" y="528" text-anchor="middle">—</text>
 <text class="dim" x="924" y="528" text-anchor="middle">—</text>
-<text class="dim" x="962" y="528" text-anchor="middle">—</text>
+<rect class="ok" x="953" y="519" width="18" height="18" rx="4"/><path class="mark" d="M957 528.5 l3.5 3.5 l6.5 -7.5"/>
 <text class="dim" x="1000" y="528" text-anchor="middle">—</text>
 <text class="dim" x="1038" y="528" text-anchor="middle">—</text>
 <rect class="ok" x="1067" y="519" width="18" height="18" rx="4"/><path class="mark" d="M1071 528.5 l3.5 3.5 l6.5 -7.5"/>
@@ -278,9 +278,9 @@
 <text x="335" y="564" text-anchor="start">2026-07-28</text>
 <rect class="ok" x="431" y="555" width="18" height="18" rx="4"/><path class="mark" d="M435 564.5 l3.5 3.5 l6.5 -7.5"/>
 <text x="469" y="564" text-anchor="start">Rust</text>
-<text x="573" y="564" text-anchor="end">75</text>
-<text x="624" y="564" text-anchor="end">156</text>
-<text x="667" y="564" text-anchor="end">9</text>
+<text x="573" y="564" text-anchor="end">86</text>
+<text x="624" y="564" text-anchor="end">169</text>
+<text x="667" y="564" text-anchor="end">11</text>
 <rect class="ok" x="687" y="555" width="18" height="18" rx="4"/><path class="mark" d="M691 564.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="725" y="555" width="18" height="18" rx="4"/><path class="mark" d="M729 564.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="763" y="555" width="18" height="18" rx="4"/><path class="mark" d="M767 564.5 l3.5 3.5 l6.5 -7.5"/>
@@ -298,9 +298,9 @@
 <text class="dim" x="1228" y="564" text-anchor="middle">—</text>
 <text x="26" y="600" text-anchor="start">mcpshim/mcpshim</text>
 <text x="335" y="600" text-anchor="start">2025-11-25</text>
-<rect class="ok" x="431" y="591" width="18" height="18" rx="4"/><path class="mark" d="M435 600.5 l3.5 3.5 l6.5 -7.5"/>
+<path class="warn" d="M440 591 L450 608 L430 608 Z" stroke-linejoin="round"/><rect class="warn-mark" x="439" y="597" width="2" height="6" rx="1"/><circle class="warn-mark" cx="440" cy="605" r="1.2"/>
 <text x="469" y="600" text-anchor="start">Go</text>
-<text x="573" y="600" text-anchor="end">66</text>
+<text x="573" y="600" text-anchor="end">67</text>
 <text x="624" y="600" text-anchor="end">17</text>
 <text x="667" y="600" text-anchor="end">1</text>
 <rect class="ok" x="687" y="591" width="18" height="18" rx="4"/><path class="mark" d="M691 600.5 l3.5 3.5 l6.5 -7.5"/>
@@ -322,8 +322,8 @@
 <text x="335" y="636" text-anchor="start">2026-07-28</text>
 <rect class="ok" x="431" y="627" width="18" height="18" rx="4"/><path class="mark" d="M435 636.5 l3.5 3.5 l6.5 -7.5"/>
 <text x="469" y="636" text-anchor="start">Go</text>
-<text x="573" y="636" text-anchor="end">55</text>
-<text x="624" y="636" text-anchor="end">122</text>
+<text x="573" y="636" text-anchor="end">56</text>
+<text x="624" y="636" text-anchor="end">123</text>
 <text x="667" y="636" text-anchor="end">3</text>
 <rect class="ok" x="687" y="627" width="18" height="18" rx="4"/><path class="mark" d="M691 636.5 l3.5 3.5 l6.5 -7.5"/>
 <text class="dim" x="734" y="636" text-anchor="middle">—</text>
@@ -362,56 +362,56 @@
 <rect class="ok" x="1143" y="663" width="18" height="18" rx="4"/><path class="mark" d="M1147 672.5 l3.5 3.5 l6.5 -7.5"/>
 <text class="dim" x="1190" y="672" text-anchor="middle">—</text>
 <text class="dim" x="1228" y="672" text-anchor="middle">—</text>
-<text x="26" y="708" text-anchor="start">EstebanForge/mcp-cli-ent</text>
+<text x="26" y="708" text-anchor="start">mcp2cli/source-code</text>
 <text x="335" y="708" text-anchor="start">2026-07-28</text>
 <rect class="ok" x="431" y="699" width="18" height="18" rx="4"/><path class="mark" d="M435 708.5 l3.5 3.5 l6.5 -7.5"/>
-<text x="469" y="708" text-anchor="start">Go</text>
-<text x="573" y="708" text-anchor="end">15</text>
-<text x="624" y="708" text-anchor="end">66</text>
-<text x="667" y="708" text-anchor="end">2</text>
+<text x="469" y="708" text-anchor="start">Rust</text>
+<text x="573" y="708" text-anchor="end">17</text>
+<text x="624" y="708" text-anchor="end">120</text>
+<text x="667" y="708" text-anchor="end">3</text>
 <rect class="ok" x="687" y="699" width="18" height="18" rx="4"/><path class="mark" d="M691 708.5 l3.5 3.5 l6.5 -7.5"/>
-<text class="dim" x="734" y="708" text-anchor="middle">—</text>
-<text class="dim" x="772" y="708" text-anchor="middle">—</text>
-<text class="dim" x="810" y="708" text-anchor="middle">—</text>
+<rect class="ok" x="725" y="699" width="18" height="18" rx="4"/><path class="mark" d="M729 708.5 l3.5 3.5 l6.5 -7.5"/>
+<rect class="ok" x="763" y="699" width="18" height="18" rx="4"/><path class="mark" d="M767 708.5 l3.5 3.5 l6.5 -7.5"/>
+<rect class="ok" x="801" y="699" width="18" height="18" rx="4"/><path class="mark" d="M805 708.5 l3.5 3.5 l6.5 -7.5"/>
 <text class="dim" x="848" y="708" text-anchor="middle">—</text>
 <rect class="ok" x="877" y="699" width="18" height="18" rx="4"/><path class="mark" d="M881 708.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="915" y="699" width="18" height="18" rx="4"/><path class="mark" d="M919 708.5 l3.5 3.5 l6.5 -7.5"/>
-<text class="dim" x="962" y="708" text-anchor="middle">—</text>
+<rect class="ok" x="953" y="699" width="18" height="18" rx="4"/><path class="mark" d="M957 708.5 l3.5 3.5 l6.5 -7.5"/>
 <text class="dim" x="1000" y="708" text-anchor="middle">—</text>
 <text class="dim" x="1038" y="708" text-anchor="middle">—</text>
 <rect class="ok" x="1067" y="699" width="18" height="18" rx="4"/><path class="mark" d="M1071 708.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="1105" y="699" width="18" height="18" rx="4"/><path class="mark" d="M1109 708.5 l3.5 3.5 l6.5 -7.5"/>
-<rect class="ok" x="1143" y="699" width="18" height="18" rx="4"/><path class="mark" d="M1147 708.5 l3.5 3.5 l6.5 -7.5"/>
+<text class="dim" x="1152" y="708" text-anchor="middle">—</text>
 <text class="dim" x="1190" y="708" text-anchor="middle">—</text>
 <text class="dim" x="1228" y="708" text-anchor="middle">—</text>
-<text x="26" y="744" text-anchor="start">mcp2cli/source-code</text>
+<text x="26" y="744" text-anchor="start">EstebanForge/mcp-cli-ent</text>
 <text x="335" y="744" text-anchor="start">2026-07-28</text>
 <rect class="ok" x="431" y="735" width="18" height="18" rx="4"/><path class="mark" d="M435 744.5 l3.5 3.5 l6.5 -7.5"/>
-<text x="469" y="744" text-anchor="start">Rust</text>
-<text x="573" y="744" text-anchor="end">12</text>
-<text x="624" y="744" text-anchor="end">93</text>
-<text x="667" y="744" text-anchor="end">3</text>
+<text x="469" y="744" text-anchor="start">Go</text>
+<text x="573" y="744" text-anchor="end">15</text>
+<text x="624" y="744" text-anchor="end">70</text>
+<text x="667" y="744" text-anchor="end">2</text>
 <rect class="ok" x="687" y="735" width="18" height="18" rx="4"/><path class="mark" d="M691 744.5 l3.5 3.5 l6.5 -7.5"/>
-<rect class="ok" x="725" y="735" width="18" height="18" rx="4"/><path class="mark" d="M729 744.5 l3.5 3.5 l6.5 -7.5"/>
-<rect class="ok" x="763" y="735" width="18" height="18" rx="4"/><path class="mark" d="M767 744.5 l3.5 3.5 l6.5 -7.5"/>
-<rect class="ok" x="801" y="735" width="18" height="18" rx="4"/><path class="mark" d="M805 744.5 l3.5 3.5 l6.5 -7.5"/>
+<text class="dim" x="734" y="744" text-anchor="middle">—</text>
+<text class="dim" x="772" y="744" text-anchor="middle">—</text>
+<text class="dim" x="810" y="744" text-anchor="middle">—</text>
 <text class="dim" x="848" y="744" text-anchor="middle">—</text>
 <rect class="ok" x="877" y="735" width="18" height="18" rx="4"/><path class="mark" d="M881 744.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="915" y="735" width="18" height="18" rx="4"/><path class="mark" d="M919 744.5 l3.5 3.5 l6.5 -7.5"/>
-<rect class="ok" x="953" y="735" width="18" height="18" rx="4"/><path class="mark" d="M957 744.5 l3.5 3.5 l6.5 -7.5"/>
+<text class="dim" x="962" y="744" text-anchor="middle">—</text>
 <text class="dim" x="1000" y="744" text-anchor="middle">—</text>
 <text class="dim" x="1038" y="744" text-anchor="middle">—</text>
 <rect class="ok" x="1067" y="735" width="18" height="18" rx="4"/><path class="mark" d="M1071 744.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="1105" y="735" width="18" height="18" rx="4"/><path class="mark" d="M1109 744.5 l3.5 3.5 l6.5 -7.5"/>
-<text class="dim" x="1152" y="744" text-anchor="middle">—</text>
+<rect class="ok" x="1143" y="735" width="18" height="18" rx="4"/><path class="mark" d="M1147 744.5 l3.5 3.5 l6.5 -7.5"/>
 <text class="dim" x="1190" y="744" text-anchor="middle">—</text>
 <text class="dim" x="1228" y="744" text-anchor="middle">—</text>
 <text x="26" y="780" text-anchor="start">domdomegg/call-mcp</text>
 <text x="335" y="780" text-anchor="start">2025-11-25</text>
 <rect class="ok" x="431" y="771" width="18" height="18" rx="4"/><path class="mark" d="M435 780.5 l3.5 3.5 l6.5 -7.5"/>
 <text x="469" y="780" text-anchor="start">TS</text>
-<text x="573" y="780" text-anchor="end">4</text>
-<text x="624" y="780" text-anchor="end">55</text>
+<text x="573" y="780" text-anchor="end">5</text>
+<text x="624" y="780" text-anchor="end">58</text>
 <text x="667" y="780" text-anchor="end">3</text>
 <rect class="ok" x="687" y="771" width="18" height="18" rx="4"/><path class="mark" d="M691 780.5 l3.5 3.5 l6.5 -7.5"/>
 <text class="dim" x="734" y="780" text-anchor="middle">—</text>
@@ -433,7 +433,7 @@
 <rect class="ok" x="431" y="807" width="18" height="18" rx="4"/><path class="mark" d="M435 816.5 l3.5 3.5 l6.5 -7.5"/>
 <text x="469" y="816" text-anchor="start">Go</text>
 <text x="573" y="816" text-anchor="end">0</text>
-<text x="624" y="816" text-anchor="end">95</text>
+<text x="624" y="816" text-anchor="end">152</text>
 <text x="667" y="816" text-anchor="end">3</text>
 <rect class="ok" x="687" y="807" width="18" height="18" rx="4"/><path class="mark" d="M691 816.5 l3.5 3.5 l6.5 -7.5"/>
 <rect class="ok" x="725" y="807" width="18" height="18" rx="4"/><path class="mark" d="M729 816.5 l3.5 3.5 l6.5 -7.5"/>

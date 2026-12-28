@@ -306,7 +306,13 @@ _test_cleanup() {
 
   # Clean up isolated home directory (it's in /tmp)
   if [[ -n "${_TEST_ISOLATED_HOME:-}" && -d "$_TEST_ISOLATED_HOME" ]]; then
-    rm -rf "$_TEST_ISOLATED_HOME"
+    # A bridge that is still shutting down can write into the directory while rm walks
+    # it ("Directory not empty"). Retry once, and never let a leftover temp dir turn a
+    # suite whose assertions all passed into a failure.
+    rm -rf "$_TEST_ISOLATED_HOME" 2>/dev/null || {
+      sleep 1
+      rm -rf "$_TEST_ISOLATED_HOME" 2>/dev/null || true
+    }
   fi
 
   return $exit_code

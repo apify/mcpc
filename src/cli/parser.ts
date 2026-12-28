@@ -164,6 +164,7 @@ export const KNOWN_SESSION_COMMANDS = [
   'resources-subscribe',
   'resources-unsubscribe',
   'resources-templates-list',
+  'resources-directory-read',
   'skills-list',
   'skills-get',
   'prompts-list',
@@ -172,6 +173,7 @@ export const KNOWN_SESSION_COMMANDS = [
   'logging-set-level',
   'ping',
   'server-discover',
+  'request',
   'logs',
   'tasks-list',
   'tasks-get',
@@ -233,6 +235,7 @@ export function suggestCommand(
     resources: 'resources-list',
     prompts: 'prompts-list',
     skills: 'skills-list',
+    tasks: 'tasks-list',
   };
   const prefixSuggestion = prefixSuggestions[normalized];
   if (prefixSuggestion && commands.includes(prefixSuggestion)) {
@@ -406,6 +409,19 @@ export function validateArgValues(args: string[]): void {
 }
 
 /**
+ * The raw value of `--timeout`, written as `--timeout <secs>` or `--timeout=<secs>`
+ * (Commander accepts both, so the hand-parsed session shortcuts must too).
+ */
+export function getTimeoutArg(args: string[]): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--timeout') return args[i + 1];
+    if (arg?.startsWith('--timeout=')) return arg.slice('--timeout='.length);
+  }
+  return undefined;
+}
+
+/**
  * Extract option values from args
  * Environment variables MCPC_VERBOSE and MCPC_JSON are used as defaults
  */
@@ -422,10 +438,8 @@ export function extractOptions(args: string[]): {
   };
 
   // Extract --timeout (value is in seconds)
-  const timeoutIndex = args.findIndex((arg) => arg === '--timeout');
-  const timeoutValue =
-    timeoutIndex >= 0 && timeoutIndex + 1 < args.length ? args[timeoutIndex + 1] : undefined;
-  const timeoutSecs = timeoutValue ? parseInt(timeoutValue, 10) : undefined;
+  const timeoutValue = getTimeoutArg(args);
+  const timeoutSecs = timeoutValue !== undefined ? parseInt(timeoutValue, 10) : undefined;
 
   // Extract --profile
   const profileIndex = args.findIndex((arg) => arg === '--profile');
@@ -701,11 +715,11 @@ export async function readStdinArgs(): Promise<Record<string, unknown>> {
 }
 
 /**
- * Resolve a command's arguments the way `tools-call`, `prompts-get` and
- * `completion-complete` all do: positional `key:=value` pairs or one inline JSON
- * object win; otherwise piped stdin is read as JSON; otherwise there are none.
+ * Resolve a command's arguments the way `tools-call`, `prompts-get`,
+ * `completion-complete` and `request` all do: positional `key:=value` pairs or one
+ * inline JSON object win; otherwise piped stdin is read as JSON; otherwise there are none.
  *
- * Single home for the rule so the three commands cannot drift apart.
+ * Single home for the rule so these commands cannot drift apart.
  */
 export async function readCommandArgs(
   args: string[] | undefined

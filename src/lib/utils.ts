@@ -3,7 +3,7 @@
  * Provides path handling, validation, and common helpers
  */
 
-import { createHash } from 'crypto';
+import { createHash, timingSafeEqual } from 'crypto';
 import { execFileSync } from 'child_process';
 import { homedir, tmpdir } from 'os';
 import { join, resolve, isAbsolute } from 'path';
@@ -64,6 +64,14 @@ export async function fetchAllPages<TPage extends { nextCursor?: string | undefi
   } while (cursor);
 
   return items;
+}
+
+/**
+ * Drop a leading UTF-8 byte order mark. Windows editors and PowerShell 5.1 (`-Encoding UTF8`)
+ * write one into JSON files, and JSON.parse rejects it.
+ */
+export function stripBom(text: string): string {
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
 /**
@@ -335,9 +343,10 @@ export function getServerHost(urlString: string): string {
   const hostname = url.hostname.toLowerCase();
   const port = url.port;
 
-  // Include port only if non-standard
-  // Standard ports: 443 for https, 80 for http
-  if (port && port !== '443' && port !== '80') {
+  // Include the port only if it is not the default of the URL's own scheme (443 for https,
+  // 80 for http). `URL.port` is already empty for that default, so any port left is
+  // non-standard, including 80 on https and 443 on http.
+  if (port) {
     return `${hostname}:${port}`;
   }
   return hostname;
@@ -709,6 +718,11 @@ export function isProtocolMismatchError(errorMessage: string): boolean {
   );
 }
 
+// HTTP status codes are matched as whole numbers: error messages also carry ports, IP
+// addresses and request ids, and "10.0.0.5:4040" or "request 14040" is not a 404 (#537).
+const HTTP_404_PATTERN = /\b404\b/;
+const HTTP_REDIRECT_PATTERN = /\b30[1-8]\b/;
+
 /**
  * Check if an error message indicates MCP session expiration.
  * Used to detect when a server has invalidated a session so it can be marked as expired.
@@ -739,7 +753,7 @@ export function isSessionExpiredError(
   // HTTP 404: only treat as session expiration when we had an active session ID.
   // A bare 404 during initial connect typically means the URL is wrong.
   // NOTE: exclude "tool not found" messages which are normal MCP errors.
-  if (msg.includes('404') && !msg.includes('tool')) {
+  if (HTTP_404_PATTERN.test(msg) && !msg.includes('tool')) {
     // If the 404 message explicitly mentions "session", always match
     if (msg.includes('session')) {
       return true;
@@ -759,7 +773,7 @@ export function isHttpRedirectError(errorMessage: string): boolean {
   const msg = errorMessage.toLowerCase();
   return (
     msg.includes('redirect') ||
-    /30[1-8]/.test(msg) ||
+    HTTP_REDIRECT_PATTERN.test(msg) ||
     msg.includes('moved permanently') ||
     msg.includes('moved temporarily')
   );
@@ -784,7 +798,7 @@ export function enrichErrorMessage(errorMessage: string, serverUrl?: string): st
   }
 
   // HTTP 404 (not session-related)
-  if (msg.includes('404')) {
+  if (HTTP_404_PATTERN.test(msg)) {
     return `Server returned 404 Not Found${urlHint}. Check the endpoint URL.\n  Original error: ${errorMessage}`;
   }
 
@@ -838,3 +852,14 @@ export function isValidMcpSessionId(id: string): boolean {
  * for another bridge flag.
  */
 export const MCP_SESSION_ID_ARG_PREFIX = '--mcp-session-id=';
+
+/**
+ * Compare two secrets without leaking, through the time the comparison takes,
+ * how much of one matches the other. Both sides are hashed first, so the
+ * inputs may differ in length and the length is not revealed either.
+ */
+export function timingSafeStringEqual(a: string, b: string): boolean {
+  const digestA = createHash('sha256').update(a, 'utf8').digest();
+  const digestB = createHash('sha256').update(b, 'utf8').digest();
+  return timingSafeEqual(digestA, digestB);
+}

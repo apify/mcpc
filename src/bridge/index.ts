@@ -15,6 +15,7 @@ import {
   buildClientCapabilities,
   tasksUnsupportedByServerMessage,
   isUnknownTaskError,
+  runWithRequestTimeout,
 } from '../core/index.js';
 import type { McpClient } from '../core/index.js';
 import type {
@@ -54,6 +55,7 @@ import {
 import {
   ClientError,
   ServerError,
+  RpcError,
   NetworkError,
   AuthError,
   isAuthenticationError,
@@ -858,6 +860,9 @@ class BridgeProcess {
         }),
         ...(sessionData._meta && { _meta: sessionData._meta }),
       };
+      // The SDK client gates list requests (and more, see restoreServerCapabilities) on
+      // these capabilities; without them every list comes back empty (#484).
+      this.client.restoreServerCapabilities(sessionData.capabilities);
     }
 
     // Update session with protocol version, MCP session ID, and lastSeenAt
@@ -888,6 +893,8 @@ class BridgeProcess {
       logger.info('Verifying resumed session with ping...');
       await this.client.ping();
       logger.info('Session verification ping succeeded');
+      // Resumption skipped the handshake, and with it the notification stream (#484)
+      await this.client.openNotificationStream();
     }
 
     const sessionUpdate: Parameters<typeof updateSession>[1] = {
@@ -1205,6 +1212,7 @@ class BridgeProcess {
     // transport-level errors (HTTP 401/403/404). The SDK's ProtocolError class (named
     // 'McpError' in SDK v1) indicates a JSON-RPC error response — these are
     // application-level and should be skipped.
+    if (error instanceof RpcError) return;
     if (error instanceof ServerError) {
       const originalError = (error.details as { originalError?: Error } | undefined)?.originalError;
       if (
@@ -1368,7 +1376,13 @@ class BridgeProcess {
       // Handle different message types
       switch (message.type) {
         case 'request':
-          await this.handleMcpRequest(socket, message);
+          if (message.timeoutSecs === undefined) {
+            await this.handleMcpRequest(socket, message);
+          } else {
+            await runWithRequestTimeout(message.timeoutSecs * 1000, () =>
+              this.handleMcpRequest(socket, message)
+            );
+          }
           break;
 
         case 'shutdown':
@@ -1543,14 +1557,6 @@ class BridgeProcess {
     }
 
     try {
-      // Apply per-request timeout if provided (from CLI --timeout flag, in seconds →
-      // milliseconds). The client reads the value synchronously when the routed method
-      // is entered, and the finally below restores the baseline, so a one-off --timeout
-      // never leaks into concurrent or later requests.
-      if (message.timeoutSecs !== undefined) {
-        this.client.setRequestTimeout(message.timeoutSecs * 1000);
-      }
-
       let result: unknown;
 
       // Route to appropriate client method
@@ -1562,6 +1568,15 @@ class BridgeProcess {
         case 'discover':
           result = await this.client.discover();
           break;
+
+        case 'rawRequest': {
+          const params = message.params as {
+            method: string;
+            params?: Record<string, unknown>;
+          };
+          result = await this.client.request(params.method, params.params);
+          break;
+        }
 
         case 'listTools': {
           const cursor = message.params as string | undefined;
@@ -1893,10 +1908,6 @@ class BridgeProcess {
       await this.handlePossibleExpiration(error as Error);
 
       this.sendError(socket, error as Error, message.id);
-    } finally {
-      if (message.timeoutSecs !== undefined) {
-        this.client?.resetRequestTimeout();
-      }
     }
   }
 
@@ -2056,6 +2067,7 @@ class BridgeProcess {
                 ? 4
                 : 2,
         message: error.message,
+        ...(error instanceof RpcError && { rpcError: error.rpcError }),
       },
     };
 

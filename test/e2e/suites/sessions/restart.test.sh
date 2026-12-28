@@ -99,6 +99,34 @@ assert_contains "$STDERR" "Session not found"
 test_pass
 
 # =============================================================================
+# Test: Restart refuses a session whose stored headers are gone
+# =============================================================================
+
+# sessions.json records a header whose value the keychain does not hold — what a session
+# looks like after its credential store was lost (for example a reboot on a host where an
+# older mcpc kept it in the kernel keyring). Restarting must not reconnect without it.
+test_case "restart refuses a session with a missing stored header"
+LOST_SESSION=$(session_name "lost")
+run_mcpc connect "$TEST_SERVER_URL" "$LOST_SESSION" --header "X-Test: true"
+assert_success
+_SESSIONS_CREATED+=("$LOST_SESSION")
+lost_pid=$(jq -r --arg name "$LOST_SESSION" '.sessions[$name].pid' "$MCPC_HOME_DIR/sessions.json")
+edit_sessions_json --arg name "$LOST_SESSION" \
+  '.sessions[$name].server.headers["X-Lost"] = "<redacted>"'
+run_mcpc "$LOST_SESSION" restart
+assert_failure
+assert_contains "$STDERR" "Missing HTTP header(s) in keychain"
+assert_contains "$STDERR" "X-Lost"
+assert_contains "$STDERR" "mcpc $LOST_SESSION close"
+# The session is left as it was: same bridge, still usable for a close
+new_pid=$(jq -r --arg name "$LOST_SESSION" '.sessions[$name].pid' "$MCPC_HOME_DIR/sessions.json")
+assert_eq "$new_pid" "$lost_pid" "refused restart should leave the old bridge running"
+run_mcpc "$LOST_SESSION" close
+assert_success
+_SESSIONS_CREATED=("${_SESSIONS_CREATED[@]/$LOST_SESSION}")
+test_pass
+
+# =============================================================================
 # Cleanup
 # =============================================================================
 

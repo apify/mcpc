@@ -38,17 +38,21 @@ import * as sessions from './commands/sessions.js';
 import * as connect from './commands/connect.js';
 import * as logging from './commands/logging.js';
 import * as utilities from './commands/utilities.js';
+import * as request from './commands/request.js';
 import * as logs from './commands/logs.js';
 import * as auth from './commands/auth.js';
 import * as tasks from './commands/tasks.js';
 import * as grepCmd from './commands/grep.js';
 import { clean } from './commands/clean.js';
 import { MCPC_OAUTH_CALLBACK_HOSTS, MCPC_OAUTH_CALLBACK_PORTS } from '../lib/auth/oauth-utils.js';
-import type { OutputMode, X402SchemePreference } from '../lib/index.js';
+import type { OutputMode, SessionData, X402SchemePreference } from '../lib/index.js';
 import { X402_SCHEME_PREFERENCES } from '../lib/index.js';
+import { getSession } from '../lib/sessions.js';
+import { isSessionCommandSupported } from './session-commands.js';
 import { parseX402BudgetUsd } from '../lib/x402/budget.js';
 import {
   extractOptions,
+  getTimeoutArg,
   preProcessSkillArgv,
   preProcessX402Argv,
   getVerboseFromEnv,
@@ -108,6 +112,20 @@ interface HandlerOptions {
   schemaMode?: 'strict' | 'compatible' | 'ignore';
   full?: boolean;
   maxChars?: number;
+}
+
+/**
+ * Parse grep's -m/--max-results value, rejecting anything that is not a non-negative integer
+ */
+function parseMaxResults(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  const maxResults = /^\d+$/.test(value as string) ? parseInt(value as string, 10) : NaN;
+  if (isNaN(maxResults)) {
+    throw new ClientError(
+      `Invalid --max-results value: "${value as string}". Must be a non-negative integer.`
+    );
+  }
+  return maxResults;
 }
 
 /**
@@ -497,6 +515,7 @@ ${chalk.bold('MCP session commands (after connecting):')}
   <@session> ${theme.cyan('logging-set-level')} <level>
   <@session> ${theme.cyan('ping')}
   <@session> ${theme.cyan('server-discover')}
+  <@session> ${theme.cyan('request')} <method> [param:=val ... | <json> | <stdin]
   <@session> ${theme.cyan('logs')} [-n N] [--follow] [--since 1h]
 
 Run "mcpc" without arguments to show active sessions and OAuth profiles.
@@ -867,7 +886,7 @@ ${chalk.bold('Resources:')}
   all         Remove all of the above
 
   Without arguments, performs safe cleanup of stale data only.
-${jsonHelp('`{ crashedBridges, expiredSessions, orphanedBridgeLogs, sessions, profiles, logs }`')}`
+${jsonHelp('`{ crashedBridges, expiredSessions, orphanedBridgeLogs, orphanedSockets, sessions, profiles, logs, affectedSessions? }`')}`
     )
     .action(async (resources: string[], _opts, command) => {
       const globalOpts = getOptionsFromCommand(command);
@@ -921,7 +940,7 @@ ${chalk.bold('Examples:')}
 
 ${chalk.bold('Exit codes:')}
   0 = matches found, 1 = no matches (grep convention)
-${jsonHelp('`[{ sessionName, tools?: Tool[], resources?: Resource[], prompts?: Prompt[], instructions?: string[] }]`')}`
+${jsonHelp('`{ sessions: [{ name, status, error?: string, instructions?: string | false, tools?: Tool[], resources?: Resource[], prompts?: Prompt[] }], totalMatches: { tools, resources, prompts, truncated? } }`')}`
     )
     .action(async (pattern, opts, command) => {
       if (!pattern) {
@@ -930,7 +949,7 @@ ${jsonHelp('`[{ sessionName, tools?: Tool[], resources?: Resource[], prompts?: P
         );
       }
       const globalOpts = getOptionsFromCommand(command);
-      const maxResults = opts.maxResults ? parseInt(opts.maxResults as string, 10) : undefined;
+      const maxResults = parseMaxResults(opts.maxResults);
       const exitCode = await grepCmd.grepAllSessions(pattern, {
         tools: opts.tools as boolean | undefined,
         resources: opts.resources as boolean | undefined,
@@ -1116,11 +1135,11 @@ ${chalk.bold('Examples:')}
 
 ${chalk.bold('Exit codes:')}
   0 = matches found, 1 = no matches (grep convention)
-${jsonHelp('`{ tools?: Tool[], resources?: Resource[], prompts?: Prompt[], instructions?: string[] }`')}`
+${jsonHelp('`{ sessions: [{ name, status, error?: string, instructions?: string | false, tools?: Tool[], resources?: Resource[], prompts?: Prompt[] }], totalMatches: { tools, resources, prompts, truncated? } }`')}`
     )
     .action(async (pattern, opts, command) => {
       const globalOpts = getOptionsFromCommand(command);
-      const maxResults = opts.maxResults ? parseInt(opts.maxResults as string, 10) : undefined;
+      const maxResults = parseMaxResults(opts.maxResults);
       const exitCode = await grepCmd.grepSession(session, pattern, {
         tools: opts.tools as boolean | undefined,
         resources: opts.resources as boolean | undefined,
@@ -1619,6 +1638,39 @@ ${jsonHelp(
       await utilities.serverDiscover(session, getOptionsFromCommand(command));
     });
 
+  program
+    .command('request <method> [params...]')
+    .description('Send any JSON-RPC request (low-level).')
+    .addHelpText(
+      'after',
+      `
+${chalk.bold('Arguments:')}
+  key:=value pairs    mcpc ${session} request acme/search query:=hello limit:=10
+  Inline JSON         mcpc ${session} request acme/search '{"query":"hello"}'
+  Stdin pipe          echo '{"query":"hello"}' | mcpc ${session} request acme/search
+
+  These are the request's \`params\`; mcpc adds the JSON-RPC envelope around them.
+
+${chalk.bold('Notes:')}
+  For vendor and draft methods that have no mcpc command, and for seeing exactly
+  what a server answers. Prefer the dedicated commands for everything else: they
+  fetch all pages, validate the result and format it.
+  Refused: tools/call, tasks/cancel, resources/subscribe, resources/unsubscribe and
+  logging/setLevel (use their mcpc commands), tasks/update, initialize,
+  subscriptions/listen, notifications/*, and core methods that the session's
+  protocol version does not have.
+${jsonHelp(
+  'The `result` object, exactly as the server sent it. A JSON-RPC error goes to stderr',
+  '`{ error, code: 2, rpcError: { code, message, data? } }`'
+)}`
+    )
+    .action(async (method, params, _options, command) => {
+      await request.sendRequest(session, method, {
+        args: params,
+        ...getOptionsFromCommand(command),
+      });
+    });
+
   // Logs command
   program
     .command('logs')
@@ -1665,10 +1717,6 @@ ${jsonHelp(
 }
 
 /**
- * Create a Commander program for session subcommands
- * Separate from top-level program to avoid command name conflicts
- */
-/**
  * Shorter terms for the `mcpc @session --help` command list. Commander pads every
  * command and option in that screen to the longest term, and the 100-column help width
  * leaves room for the descriptions only while the longest term stays under ~40 columns.
@@ -1679,8 +1727,17 @@ const SESSION_COMMAND_LIST_TERMS: Record<string, string> = {
   'completion-complete': 'completion-complete <type> <ref> ...',
 };
 
-function createSessionProgram(): Command {
+/**
+ * Create a Commander program for session subcommands
+ * Separate from top-level program to avoid command name conflicts
+ *
+ * With `sessionData` of a session that has connected before, the help screen lists only
+ * the commands its server supports. The others stay registered: calling one still explains
+ * why it cannot work, and its own `--help` is still available.
+ */
+function createSessionProgram(sessionData?: SessionData): Command {
   const program = new Command();
+  const isFiltered = !!sessionData?.capabilities;
 
   program.configureOutput({
     // Suppress Commander's default error output; we handle errors in the catch block
@@ -1700,7 +1757,14 @@ function createSessionProgram(): Command {
     subcommandTerm: (cmd) =>
       SESSION_COMMAND_LIST_TERMS[cmd.name()] ??
       `${cmd.name()} ${cmd.usage()}`.replace(/^\[options\]\s*|\s*\[options\]/g, '').trim(),
-    styleTitle: (str) => chalk.bold(str),
+    visibleCommands: (cmd) => {
+      const commands = new Help().visibleCommands(cmd);
+      return isFiltered
+        ? commands.filter((c) => isSessionCommandSupported(c.name(), sessionData))
+        : commands;
+    },
+    styleTitle: (str) =>
+      chalk.bold(isFiltered && str === 'Commands:' ? 'Available commands:' : str),
     styleSubcommandText: (str) => theme.cyan(str),
   });
 
@@ -1717,6 +1781,19 @@ function createSessionProgram(): Command {
     .addHelpText('after', SESSION_DETAILS_HELP);
 
   return program;
+}
+
+/**
+ * Reject a --timeout that is not a positive number, as getOptionsFromCommand does.
+ * The session shortcuts below read their options with extractOptions, which does not check it.
+ */
+function assertValidTimeout(args: string[], timeoutSecs: number | undefined): void {
+  if (timeoutSecs !== undefined && (isNaN(timeoutSecs) || timeoutSecs <= 0)) {
+    const value = getTimeoutArg(args) ?? '';
+    throw new ClientError(
+      `Invalid --timeout value: "${value}". Must be a positive number (seconds).`
+    );
+  }
 }
 
 /**
@@ -1753,6 +1830,7 @@ async function handleSessionCommands(session: string, rawArgs: string[]): Promis
   const argsSlice = args.slice(2);
   if (!hasSubcommand(args) && !argsSlice.includes('--help') && !argsSlice.includes('-h')) {
     const options = extractOptions(args);
+    assertValidTimeout(args, options.timeoutSecs);
     if (options.verbose) setVerbose(true);
     if (options.json) setJsonMode(true);
 
@@ -1770,6 +1848,7 @@ async function handleSessionCommands(session: string, rawArgs: string[]): Promis
   const toolHelpName = extractToolsCallHelpTarget(args);
   if (toolHelpName) {
     const options = extractOptions(args);
+    assertValidTimeout(args, options.timeoutSecs);
     if (options.verbose) setVerbose(true);
     if (options.json) setJsonMode(true);
     await tools.getTool(session, toolHelpName, {
@@ -1780,7 +1859,12 @@ async function handleSessionCommands(session: string, rawArgs: string[]): Promis
     return;
   }
 
-  const program = createSessionProgram();
+  // Help lists only what the session's server supports, as recorded at connect time, so it
+  // needs no request. Without a usable record (unknown session), it lists every command.
+  const isHelp = argsSlice.some((arg) => ['help', '--help', '-h'].includes(arg));
+  const sessionData = isHelp ? await getSession(session).catch(() => undefined) : undefined;
+
+  const program = createSessionProgram(sessionData);
   program.name(`mcpc ${session}`);
 
   // Override exit so Commander throws instead of calling process.exit()

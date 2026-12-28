@@ -197,6 +197,7 @@ MCP session commands (after connecting):
   <@session> logging-set-level <level>
   <@session> ping
   <@session> server-discover
+  <@session> request <method> [param:=val ... | <json> | <stdin]
   <@session> logs [-n N] [--follow] [--since 1h]
 
 Run "mcpc" without arguments to show active sessions and OAuth profiles.
@@ -1032,7 +1033,7 @@ Where `mcpc` stands on each part of the MCP specification:
 | 📁 **Roots**                                         | ❌ Not planned (deprecated by MCP)                                |
 | ❓ **Elicitation**                                   | 🚧 Planned                                                       |
 | 🔤 [**Completion**](#completion)                     | ✅ Supported                                                      |
-| 🤖 **Sampling**                                      | ❌ Not applicable (no LLM access)                                 |
+| 🤖 **Sampling**                                      | ❌ Not applicable ([deprecated by MCP](https://modelcontextprotocol.io/specification/2026-07-28/deprecated), no LLM access) |
 
 Beyond the interactive browser login, the **Authorization** row also covers the two
 [MCP authorization extensions](#mcp-authorization-extensions): OAuth client credentials and
@@ -1044,13 +1045,14 @@ Extensions are the optional, modular parts of MCP, negotiated through the `exten
 client and server capabilities. Where `mcpc` stands on the
 [official ones](https://modelcontextprotocol.io/extensions/client-matrix):
 
-| **Extension**                                                                                                  | **Identifier**                                             | **Status**                                                                    |
-|:----------------------------------------------------------------------------------------------------------------|:------------------------------------------------------------|:--------------------------------------------------------------------------------|
-| [OAuth client credentials](https://modelcontextprotocol.io/extensions/auth/oauth-client-credentials)           | `io.modelcontextprotocol/oauth-client-credentials`         | ✅ `mcpc login <server> --grant client-credentials`                            |
-| [Enterprise-managed authorization](https://modelcontextprotocol.io/extensions/auth/enterprise-managed-authorization) | `io.modelcontextprotocol/enterprise-managed-authorization` | ✅ `mcpc login <server> --grant id-jag`                                        |
-| [Skills](https://modelcontextprotocol.io/extensions/skills/overview)                                           | `io.modelcontextprotocol/skills`                           | ✅ [`skills-list`, `skills-get`, `resources-directory-read`](#skills) (MCP 2026-07-28 servers) |
-| [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)                                           | `io.modelcontextprotocol/ui`                               | ❌ Interactive HTML interfaces have no equivalent on a terminal                |
-| [Tasks](https://modelcontextprotocol.io/extensions/tasks/overview)                                             | `io.modelcontextprotocol/tasks`                            | ✅ [`tools-call --task/--detach`, `tasks-get`, `tasks-result`, `tasks-cancel`, `tasks-list`](#async-tasks) (MCP 2026-07-28 servers) |
+| **Extension**                                                                                                  | **Status**                                                                    |
+|:----------------------------------------------------------------------------------------------------------------|:--------------------------------------------------------------------------------|
+| [OAuth client credentials](https://modelcontextprotocol.io/extensions/auth/oauth-client-credentials)           | ✅ `mcpc login <server> --grant client-credentials` ([details](#oauth-client-credentials)) |
+| [Enterprise-managed authorization](https://modelcontextprotocol.io/extensions/auth/enterprise-managed-authorization) | ✅ `mcpc login <server> --grant id-jag` ([details](#enterprise-managed-authorization)) |
+| [Skills](https://modelcontextprotocol.io/extensions/skills/overview)                                           | ✅ `skills-list`, `skills-get`, `resources-directory-read` on MCP 2026-07-28 servers ([details](#skills)) |
+| [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)                                           | ❌ Interactive HTML interfaces have no equivalent on a terminal                |
+| [Tasks](https://modelcontextprotocol.io/extensions/tasks/overview)                                             | ✅ `tools-call --task/--detach`, `tasks-get`, `tasks-result`, `tasks-cancel`, `tasks-list` on MCP 2026-07-28 servers ([details](#async-tasks)) |
+| [Events](https://github.com/modelcontextprotocol/ext-events)                                                   | 🚧 Not supported yet, planned                                                  |
 
 The two auth extensions and tasks are the ones a client declares: `mcpc` declares all three to
 every server it connects to, so a server can tell what this client can do before any token is
@@ -1356,6 +1358,26 @@ when it was created, this is a live request. Protocol `2026-07-28` introduced
 `server/discover`, so the command fails on `2025-11-25` (and older) connections, where the
 `initialize` handshake carries the same information — run `mcpc @apify` there instead.
 
+### Raw requests
+
+For vendor or draft methods that `mcpc` has no command for, or to see exactly what a server
+answers, send any JSON-RPC request with its `params` in the same form as tool arguments:
+
+```bash
+mcpc @apify request acme/search query:=hello limit:=10
+echo '{"query":"hello"}' | mcpc @apify request acme/search
+mcpc @apify request tools/list --json    # one page, exactly as the server sent it
+```
+
+The `result` is printed without any validation or changes. If the server answers with a JSON-RPC
+error, `--json` includes its original `code`, `message` and `data` under `rpcError`.
+
+Some methods are refused. Those that make the server act or change state and have a command of
+their own (such as `tools/call`) only work through that command, so `request` cannot be used to get
+around a permission rule on `tools-call`. Messages that belong to the session itself (`initialize`,
+`subscriptions/listen`, `notifications/*`) would disturb its shared connection. `mcpc` never sends a
+raw request twice: if the connection breaks midway, it reports that the outcome is unknown.
+
 ### Async tasks
 
 MCP servers can execute tools as [async tasks](https://modelcontextprotocol.io/specification/latest/basic/utilities/tasks)
@@ -1641,39 +1663,40 @@ See [CONTRIBUTING](./CONTRIBUTING.md) for development setup, architecture overvi
 
 ### MCP CLI clients
 
-<!-- Stars, contributors, commits, and activity as of 2026-11-05. -->
+<!-- Stars, contributors, commits, and activity as of 2026-12-13. -->
 
-| Tool                                                                                                                | MCP        | Active | Lang   | Stars | Commits | Contrib | Tools | Resources | Prompts | Tasks | Skills | Code mode | Sessions | OAuth | Client creds | Enterprise auth | Stdio | HTTP | Tool search | x402 | LLM |
-| ------------------------------------------------------------------------------------------------------------------- | ---------- | ------ | ------ | ----: | ------: | ------: | ----- | --------- | ------- | ----- | ------ | --------- | -------- | ----- | ------------ | --------------- | ----- | ---- | ----------- | ---- | --- |
-| **[apify/mcpc](https://github.com/apify/mcpc)**                                                                     | 2026-07-28 | ✅     | TS     |  1.1k |     823 |      22 | ✅    | ✅        | ✅      | ✅    | ✅     | ✅        | ✅       | ✅    | ✅           | ✅              | ✅    | ✅   | ✅          | ✅   | —   |
-| [modelcontextprotocol/inspector (mcpdo)](https://github.com/modelcontextprotocol/inspector/tree/main/clients/mcpdo) | 2026-07-28 | ✅     | TS     | 11.2k |    4815 |     140 | ✅    | ✅        | ✅      | ✅    | ✅     | —         | ✅       | ✅    | —            | ✅              | ✅    | ✅   | —           | —    | —   |
-| [openclaw/mcporter](https://github.com/openclaw/mcporter)                                                           | 2026-07-28 | ✅     | TS     |  5.1k |    1021 |      62 | ✅    | ✅        | —       | —     | —      | ✅        | ✅       | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
-| [knowsuchagency/mcp2cli](https://github.com/knowsuchagency/mcp2cli)                                                 | 2025-11-25 | ✅     | Python |  2.4k |     195 |      26 | ✅    | ✅        | ✅      | —     | —      | ✅        | ✅       | ✅    | ✅           | —               | ✅    | ✅   | ✅          | —    | —   |
-| [IBM/mcp-cli](https://github.com/IBM/mcp-cli)                                                                       | 2025-06-18 | ⚠️    | Python |  2.0k |     800 |      22 | ✅    | ✅        | ✅      | —     | —      | ✅        | ✅       | ✅    | —            | —               | ✅    | ✅   | —           | —    | ✅  |
-| [f/mcptools](https://github.com/f/mcptools)                                                                         | 2024-11-05 | ⚠️    | Go     |  1.6k |     174 |      16 | ✅    | ✅        | ✅      | —     | —      | ✅        | —        | —     | —            | —               | ✅    | ✅   | —           | —    | —   |
-| [philschmid/mcp-cli](https://github.com/philschmid/mcp-cli)                                                         | 2025-11-25 | ⚠️    | TS     |  1.3k |      30 |       2 | ✅    | —         | —       | —     | —      | ✅        | ✅       | —     | —            | —               | ✅    | ✅   | ✅          | —    | —   |
-| [adhikasp/mcp-client-cli](https://github.com/adhikasp/mcp-client-cli)                                               | 2025-06-18 | ⚠️    | Python |   675 |     113 |       5 | ✅    | —         | —       | —     | —      | —         | —        | —     | —            | —               | ✅    | —    | —           | —    | ✅  |
-| [thellimist/clihub](https://github.com/thellimist/clihub)                                                           | 2025-11-25 | ⚠️    | Go     |   668 |      60 |       1 | ✅    | —         | —       | —     | —      | —         | —        | ✅    | ✅           | —               | ✅    | ✅   | ✅          | —    | —   |
-| [wong2/mcp-cli](https://github.com/wong2/mcp-cli)                                                                   | 2025-11-25 | ⚠️    | JS     |   447 |      67 |       7 | ✅    | ✅        | ✅      | —     | —      | —         | —        | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
-| [activeing123/mcptoon](https://github.com/activeing123/mcptoon)                                                     | 2026-07-28 | ✅     | Python |   422 |     535 |       5 | ✅    | —         | —       | —     | —      | ✅        | —        | —     | —            | —               | ✅    | ✅   | —           | —    | —   |
-| [avelino/mcp](https://github.com/avelino/mcp)                                                                       | 2026-07-28 | ✅     | Rust   |    75 |     156 |       9 | ✅    | ✅        | ✅      | —     | —      | —         | —        | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
-| [mcpshim/mcpshim](https://github.com/mcpshim/mcpshim)                                                               | 2025-11-25 | ✅     | Go     |    66 |      17 |       1 | ✅    | —         | —       | —     | —      | ✅        | ✅       | ✅    | —            | —               | —     | ✅   | ✅          | —    | —   |
-| [lydakis/mcpx](https://github.com/lydakis/mcpx)                                                                     | 2026-07-28 | ✅     | Go     |    55 |     122 |       3 | ✅    | —         | —       | —     | —      | ✅        | ✅       | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
-| [arcadeai-labs/mcpx](https://github.com/arcadeai-labs/mcpx)                                                         | 2026-07-28 | ✅     | TS     |    37 |     124 |       3 | ✅    | ✅        | ✅      | ✅    | —      | ✅        | —        | ✅    | —            | —               | ✅    | ✅   | ✅          | —    | —   |
-| [EstebanForge/mcp-cli-ent](https://github.com/EstebanForge/mcp-cli-ent)                                             | 2026-07-28 | ✅     | Go     |    15 |      66 |       2 | ✅    | —         | —       | —     | —      | ✅        | ✅       | —     | —            | —               | ✅    | ✅   | ✅          | —    | —   |
-| [mcp2cli/source-code](https://github.com/mcp2cli/source-code)                                                       | 2026-07-28 | ✅     | Rust   |    12 |      93 |       3 | ✅    | ✅        | ✅      | ✅    | —      | ✅        | ✅       | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
-| [domdomegg/call-mcp](https://github.com/domdomegg/call-mcp)                                                         | 2025-11-25 | ✅     | TS     |     4 |      55 |       3 | ✅    | —         | —       | —     | —      | ✅        | —        | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
-| [ConsulTent/mcpcli](https://github.com/ConsulTent/mcpcli)                                                           | 2026-07-28 | ✅     | Go     |     0 |      95 |       3 | ✅    | ✅        | ✅      | —     | —      | —         | —        | ✅    | ✅           | —               | ✅    | ✅   | —           | —    | —   |
+| Tool                                                                                                                | MCP version | Active | Lang   | Stars | Commits | Contrib | Tools | Resources | Prompts | Tasks | Skills | Code mode | Sessions | OAuth | Client creds | Enterprise auth | Stdio | HTTP | Tool search | x402 | LLM |
+| ------------------------------------------------------------------------------------------------------------------- | ----------- | ------ | ------ | ----: | ------: | ------: | ----- | --------- | ------- | ----- | ------ | --------- | -------- | ----- | ------------ | --------------- | ----- | ---- | ----------- | ---- | --- |
+| **[apify/mcpc](https://github.com/apify/mcpc)**                                                                     | 2026-07-28  | ✅     | TS     |  1.1k |     855 |      25 | ✅    | ✅        | ✅      | ✅    | ✅     | ✅        | ✅       | ✅    | ✅           | ✅              | ✅    | ✅   | ✅          | ✅   | —   |
+| [modelcontextprotocol/inspector (mcpdo)](https://github.com/modelcontextprotocol/inspector/tree/main/clients/mcpdo) | 2026-07-28  | ✅     | TS     | 11.5k |    5416 |     140 | ✅    | ✅        | ✅      | ✅    | ✅     | —         | ✅       | ✅    | —            | ✅              | ✅    | ✅   | —           | —    | —   |
+| [openclaw/mcporter](https://github.com/openclaw/mcporter)                                                           | 2026-07-28  | ✅     | TS     |  5.2k |    1052 |      72 | ✅    | ✅        | —       | —     | —      | ✅        | ✅       | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
+| [openai/mcpfs](https://github.com/openai/mcpfs)                                                                     | 2026-07-28  | ✅     | Rust   |  3.9k |       1 |       1 | ✅    | ✅        | —       | —     | ✅     | ✅        | ✅       | —     | —            | —               | ✅    | ✅   | ✅          | —    | —   |
+| [knowsuchagency/mcp2cli](https://github.com/knowsuchagency/mcp2cli)                                                 | 2025-11-25  | ✅     | Python |  2.5k |     221 |      28 | ✅    | ✅        | ✅      | —     | —      | ✅        | ✅       | ✅    | ✅           | —               | ✅    | ✅   | ✅          | —    | —   |
+| [f/mcptools](https://github.com/f/mcptools)                                                                         | 2024-11-05  | ⚠️    | Go     |  1.6k |     174 |      16 | ✅    | ✅        | ✅      | —     | —      | ✅        | —        | —     | —            | —               | ✅    | ✅   | —           | —    | —   |
+| [philschmid/mcp-cli](https://github.com/philschmid/mcp-cli)                                                         | 2025-11-25  | ⚠️    | TS     |  1.3k |      30 |       2 | ✅    | —         | —       | —     | —      | ✅        | ✅       | —     | —            | —               | ✅    | ✅   | ✅          | —    | —   |
+| [adhikasp/mcp-client-cli](https://github.com/adhikasp/mcp-client-cli)                                               | 2025-06-18  | ⚠️    | Python |   675 |     113 |       5 | ✅    | —         | —       | —     | —      | —         | —        | —     | —            | —               | ✅    | —    | —           | —    | ✅  |
+| [thellimist/clihub](https://github.com/thellimist/clihub)                                                           | 2025-11-25  | ⚠️    | Go     |   670 |      60 |       1 | ✅    | —         | —       | —     | —      | —         | —        | ✅    | ✅           | —               | ✅    | ✅   | ✅          | —    | —   |
+| [activeing123/mcptoon](https://github.com/activeing123/mcptoon)                                                     | 2026-07-28  | ✅     | Python |   451 |     594 |       6 | ✅    | —         | —       | —     | —      | ✅        | —        | —     | —            | —               | ✅    | ✅   | —           | —    | —   |
+| [wong2/mcp-cli](https://github.com/wong2/mcp-cli)                                                                   | 2025-11-25  | ⚠️    | JS     |   446 |      67 |       7 | ✅    | ✅        | ✅      | —     | —      | —         | —        | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
+| [avelino/mcp](https://github.com/avelino/mcp)                                                                       | 2026-07-28  | ✅     | Rust   |    86 |     169 |      11 | ✅    | ✅        | ✅      | —     | —      | —         | —        | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
+| [mcpshim/mcpshim](https://github.com/mcpshim/mcpshim)                                                               | 2025-11-25  | ⚠️    | Go     |    67 |      17 |       1 | ✅    | —         | —       | —     | —      | ✅        | ✅       | ✅    | —            | —               | —     | ✅   | ✅          | —    | —   |
+| [lydakis/mcpx](https://github.com/lydakis/mcpx)                                                                     | 2026-07-28  | ✅     | Go     |    56 |     123 |       3 | ✅    | —         | —       | —     | —      | ✅        | ✅       | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
+| [arcadeai-labs/mcpx](https://github.com/arcadeai-labs/mcpx)                                                         | 2026-07-28  | ✅     | TS     |    37 |     124 |       3 | ✅    | ✅        | ✅      | ✅    | —      | ✅        | —        | ✅    | —            | —               | ✅    | ✅   | ✅          | —    | —   |
+| [mcp2cli/source-code](https://github.com/mcp2cli/source-code)                                                       | 2026-07-28  | ✅     | Rust   |    17 |     120 |       3 | ✅    | ✅        | ✅      | ✅    | —      | ✅        | ✅       | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
+| [EstebanForge/mcp-cli-ent](https://github.com/EstebanForge/mcp-cli-ent)                                             | 2026-07-28  | ✅     | Go     |    15 |      70 |       2 | ✅    | —         | —       | —     | —      | ✅        | ✅       | —     | —            | —               | ✅    | ✅   | ✅          | —    | —   |
+| [domdomegg/call-mcp](https://github.com/domdomegg/call-mcp)                                                         | 2025-11-25  | ✅     | TS     |     5 |      58 |       3 | ✅    | —         | —       | —     | —      | ✅        | —        | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
+| [ConsulTent/mcpcli](https://github.com/ConsulTent/mcpcli)                                                           | 2026-07-28  | ✅     | Go     |     0 |     152 |       3 | ✅    | ✅        | ✅      | —     | —      | —         | —        | ✅    | ✅           | —               | ✅    | ✅   | —           | —    | —   |
 
-**Legend:** ✅ = supported, ⚠️ = stale (no commits in 3+ months), **MCP** = latest [MCP protocol version](https://modelcontextprotocol.io/specification/latest/basic/index#protocol-version) the client supports, per its pinned SDK/own implementation, **Commits** = total commits, **Contrib** = contributors, **Tasks** = [async tasks](https://modelcontextprotocol.io/specification/latest/basic/utilities/tasks), **Skills** = [skills extension](https://modelcontextprotocol.io/extensions/skills/overview), **Client creds** = [OAuth client credentials](https://modelcontextprotocol.io/extensions/auth/oauth-client-credentials) extension (machine-to-machine login, no browser), **Enterprise auth** = [enterprise-managed authorization](https://modelcontextprotocol.io/extensions/auth/enterprise-managed-authorization) extension (ID-JAG issued by a corporate IdP), **x402** = [x402 payment protocol](https://www.x402.org/) support, **LLM** = requires/uses an LLM.
+**Legend:** ✅ = supported, ⚠️ = stale (no commits in 3+ months), **MCP version** = latest [MCP protocol version](https://modelcontextprotocol.io/specification/latest/basic/index#protocol-version) the client supports, per its pinned SDK/own implementation, **Commits** = total commits, **Contrib** = contributors, **Tasks** = [async tasks](https://modelcontextprotocol.io/specification/latest/basic/utilities/tasks), **Skills** = [skills extension](https://modelcontextprotocol.io/extensions/skills/overview), **Client creds** = [OAuth client credentials](https://modelcontextprotocol.io/extensions/auth/oauth-client-credentials) extension (machine-to-machine login, no browser), **Enterprise auth** = [enterprise-managed authorization](https://modelcontextprotocol.io/extensions/auth/enterprise-managed-authorization) extension (ID-JAG issued by a corporate IdP), **x402** = [x402 payment protocol](https://www.x402.org/) support, **LLM** = requires/uses an LLM.
 
 **Notes:**
 
+- [openai/mcpfs](https://github.com/openai/mcpfs) mounts MCP servers as a read-only Linux filesystem (FUSE, or virtio-fs for VM guests): resources and skills become files, and each tool an executable script; a developer demo, with a bearer token as its only auth.
 - [thellimist/clihub](https://github.com/thellimist/clihub) is a code generator that compiles MCP tools into standalone CLI binaries, rather than a runtime client ([HN discussion](https://news.ycombinator.com/item?id=47157398)).
 - [knowsuchagency/mcp2cli](https://github.com/knowsuchagency/mcp2cli) also talks to OpenAPI and GraphQL APIs directly, and can encode output as [TOON](https://github.com/toon-format/toon) to save tokens.
 - [mcp2cli/source-code](https://github.com/mcp2cli/source-code) is a Rust tool that turns each MCP server into its own named CLI app (`email send ...`), with typed flags generated from the tools' JSON Schema; unrelated to [knowsuchagency/mcp2cli](https://github.com/knowsuchagency/mcp2cli).
 - [activeing123/mcptoon](https://github.com/activeing123/mcptoon) is tools-only and focuses on token efficiency: tool listings, schemas, and results are encoded as [TOON](https://github.com/toon-format/toon) or its own compact formats instead of JSON.
-- [IBM/mcp-cli](https://github.com/IBM/mcp-cli) and [mcp-client-cli](https://github.com/adhikasp/mcp-client-cli) integrate an LLM (Ollama, OpenAI, etc.) for chat-style interaction, while the other tools are pure CLI clients.
+- [adhikasp/mcp-client-cli](https://github.com/adhikasp/mcp-client-cli) integrates an LLM (OpenAI, Ollama, etc.) for chat-style interaction, while the other tools are pure CLI clients.
 - [domdomegg/call-mcp](https://github.com/domdomegg/call-mcp) can also call connectors configured in claude.ai by reusing the Claude Code OAuth token, with no separate login.
 - [avelino/mcp](https://github.com/avelino/mcp) is a Rust CLI that turns configured MCP servers into terminal commands (`mcp <server> <tool>`), with a server registry and a proxy mode; it holds no persistent sessions.
 - [ConsulTent/mcpcli](https://github.com/ConsulTent/mcpcli) is a Go client and inspector (`mcp`) with a REPL and a protocol-version compatibility probe.

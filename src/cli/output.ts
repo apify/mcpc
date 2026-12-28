@@ -33,8 +33,10 @@ import type {
 import { isExtensionTask } from '../lib/types.js';
 import type { DecodedResourceContent } from '../lib/resource-content.js';
 import { extractAllTextContent } from './tool-result.js';
+import { isSessionCommandSupported } from './session-commands.js';
 import { getSession } from '../lib/sessions.js';
 import { getBridgeLogPath } from '../lib/log-reader.js';
+import { RpcError } from '../lib/errors.js';
 import { formatHostPort } from '../lib/utils.js';
 import { formatUsdc, usdToAtomic } from '../lib/x402/budget.js';
 import { isModernProtocolVersion, SERVER_INFO_META_KEY } from '../core/protocol.js';
@@ -167,6 +169,7 @@ export function styleInlineCode(text: string): string {
 export function rainbow(text: string): string {
   const len = text.length;
   if (len === 0) return text;
+  if (len === 1) return chalk.hex(themeHex(RAINBOW_HUE_START))(text);
 
   return text
     .split('')
@@ -1812,6 +1815,19 @@ export function formatObject(obj: Record<string, unknown>): string {
 /**
  * Format a success message
  */
+/**
+ * Write the bytes of `--raw` content to stdout unchanged, so a redirect or pipe gets
+ * exactly what the server sent (and what a skill manifest digest covers). Only on an
+ * interactive terminal is a final newline added to text that lacks one, so the shell
+ * prompt does not land on the content's last line.
+ */
+export function writeRawContent(data: Buffer, binary: boolean): void {
+  process.stdout.write(data);
+  if (!binary && process.stdout.isTTY && data.length > 0 && data[data.length - 1] !== 0x0a) {
+    process.stdout.write('\n');
+  }
+}
+
 export function formatSuccess(message: string): string {
   return theme.green(`✓ ${message}`);
 }
@@ -2022,6 +2038,7 @@ export function formatJsonError(error: Error, code: number): string {
   return formatJson({
     error: error.message,
     code,
+    ...(error instanceof RpcError && { rpcError: error.rpcError }),
   });
 }
 
@@ -2278,9 +2295,6 @@ export function formatServerDetails(
   }
 
   // Capabilities - only show what the server actually exposes, annotated for the era
-  const isModern = !!protocolVersion && isModernProtocolVersion(protocolVersion);
-  const skills = skillsExtensionSettings(capabilities);
-
   lines.push(chalk.bold('Capabilities:'));
   const capabilityList = formatCapabilityList(capabilities, protocolVersion);
   lines.push(capabilityList.length > 0 ? capabilityList.join('\n') : `${bullet} (none)`);
@@ -2316,72 +2330,35 @@ export function formatServerDetails(
     lines.push('');
   }
 
-  // Commands
+  // Commands, limited to what this server and protocol version support
   const commands: string[] = [];
-
-  if (capabilities?.tools) {
-    commands.push(`${bullet} ${bt}${commandExample(`mcpc ${target} tools-list [--full]`)}${bt}`);
-    commands.push(`${bullet} ${bt}${commandExample(`mcpc ${target} tools-get <name>`)}${bt}`);
-    commands.push(
-      `${bullet} ${bt}${commandExample(`mcpc ${target} tools-call <name> [arg1:=val1 ... | <args-json> | <stdin]`)}${bt}`
-    );
-  }
-
-  if (capabilities?.resources) {
-    commands.push(`${bullet} ${bt}${commandExample(`mcpc ${target} resources-list`)}${bt}`);
-    commands.push(
-      `${bullet} ${bt}${commandExample(`mcpc ${target} resources-read <uri> [-o <file>]`)}${bt}`
-    );
-    if (capabilities.resources.subscribe) {
-      commands.push(
-        `${bullet} ${bt}${commandExample(`mcpc ${target} resources-subscribe <uri> <file>`)}${bt}`
-      );
+  const addCommand = (name: string, args = ''): void => {
+    if (isSessionCommandSupported(name, details)) {
+      const example = commandExample(`mcpc ${target} ${name}${args && ` ${args}`}`);
+      commands.push(`${bullet} ${bt}${example}${bt}`);
     }
-  }
+  };
 
-  // Skills commands need the server's declaration and a connection that can carry the
-  // extension; directory reads need the optional setting on top of that.
-  if (skills && isModern) {
-    commands.push(`${bullet} ${bt}${commandExample(`mcpc ${target} skills-list`)}${bt}`);
-    commands.push(
-      `${bullet} ${bt}${commandExample(`mcpc ${target} skills-get <name> [file] [--raw]`)}${bt}`
-    );
-    if (skills.directoryRead === true) {
-      commands.push(
-        `${bullet} ${bt}${commandExample(`mcpc ${target} resources-directory-read <uri>`)}${bt}`
-      );
-    }
-  }
-
-  if (capabilities?.prompts) {
-    commands.push(`${bullet} ${bt}${commandExample(`mcpc ${target} prompts-list`)}${bt}`);
-    commands.push(
-      `${bullet} ${bt}${commandExample(`mcpc ${target} prompts-get <name> [arg1:=val1 ... | <args-json> | <stdin]`)}${bt}`
-    );
-  }
-
-  // Completions work the same in every era; only the server's declaration gates them
-  if (capabilities?.completions) {
-    commands.push(
-      `${bullet} ${bt}${commandExample(`mcpc ${target} completion-complete prompt|resource <ref> <arg1:=val1 ... | <args-json> | <stdin>`)}${bt}`
-    );
-  }
-
-  // Task commands need what the era calls task support: the 2025 `tasks` capability, or
-  // the 2026-07-28 tasks extension. Logging commands are 2025-era only.
-  const tasksExtension = declaredExtensionSettings(capabilities, TASKS_EXTENSION_KEY);
-  if ((capabilities?.tasks && !isModern) || (tasksExtension && isModern)) {
-    commands.push(`${bullet} ${bt}${commandExample(`mcpc ${target} tasks-list`)}${bt}`);
-    commands.push(`${bullet} ${bt}${commandExample(`mcpc ${target} tasks-get <taskId>`)}${bt}`);
-    commands.push(`${bullet} ${bt}${commandExample(`mcpc ${target} tasks-result <taskId>`)}${bt}`);
-    commands.push(`${bullet} ${bt}${commandExample(`mcpc ${target} tasks-cancel <taskId>`)}${bt}`);
-  }
-
-  if (capabilities?.logging && !isModern) {
-    commands.push(
-      `${bullet} ${bt}${commandExample(`mcpc ${target} logging-set-level <lvl>`)}${bt}`
-    );
-  }
+  addCommand('tools-list', '[--full]');
+  addCommand('tools-get', '<name>');
+  addCommand('tools-call', '<name> [arg1:=val1 ... | <args-json> | <stdin]');
+  addCommand('resources-list');
+  addCommand('resources-read', '<uri> [-o <file>]');
+  addCommand('resources-subscribe', '<uri> <file>');
+  addCommand('skills-list');
+  addCommand('skills-get', '<name> [file] [--raw]');
+  addCommand('resources-directory-read', '<uri>');
+  addCommand('prompts-list');
+  addCommand('prompts-get', '<name> [arg1:=val1 ... | <args-json> | <stdin]');
+  addCommand(
+    'completion-complete',
+    'prompt|resource <ref> <arg1:=val1 ... | <args-json> | <stdin>'
+  );
+  addCommand('tasks-list');
+  addCommand('tasks-get', '<taskId>');
+  addCommand('tasks-result', '<taskId>');
+  addCommand('tasks-cancel', '<taskId>');
+  addCommand('logging-set-level', '<lvl>');
 
   if (target.startsWith('@')) {
     commands.push(`${bullet} ${bt}${commandExample(`mcpc ${target} logs`)}${bt}`);

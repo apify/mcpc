@@ -16,6 +16,7 @@ import {
   refreshIdpIdToken,
   ID_JAG_GRANT_PROFILE,
 } from '../../../../src/lib/auth/id-jag.js';
+import { assertIdTokenNonce } from '../../../../src/lib/auth/id-jag-login.js';
 import type { IdJagCredentials } from '../../../../src/lib/types.js';
 import { AuthError } from '../../../../src/lib/errors.js';
 import * as proxyModule from '../../../../src/lib/proxy.js';
@@ -137,10 +138,33 @@ describe('refreshIdpIdToken', () => {
     );
   });
 
+  it('refuses to send the refresh token and client secret over plaintext HTTP', async () => {
+    await expect(
+      refreshIdpIdToken(makeCredentials({ idpTokenEndpoint: 'http://idp.example.com/token' }))
+    ).rejects.toThrow('non-HTTPS token endpoint');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it('throws when no refresh token is stored', async () => {
     const info = makeCredentials();
     delete info.idpRefreshToken;
     await expect(refreshIdpIdToken(info)).rejects.toThrow(/no idp refresh token/i);
+  });
+});
+
+describe('assertIdTokenNonce', () => {
+  it('accepts an ID token that echoes the nonce', () => {
+    expect(() => assertIdTokenNonce(makeJwt({ sub: 'u', nonce: 'n-1' }), 'n-1')).not.toThrow();
+  });
+
+  it('rejects a mismatched nonce', () => {
+    expect(() => assertIdTokenNonce(makeJwt({ sub: 'u', nonce: 'n-2' }), 'n-1')).toThrow(AuthError);
+  });
+
+  it('rejects an ID token without a nonce, or one that cannot be decoded', () => {
+    expect(() => assertIdTokenNonce(makeJwt({ sub: 'u' }), 'n-1')).toThrow(AuthError);
+    expect(() => assertIdTokenNonce(makeJwt({ sub: 'u', nonce: '' }), 'n-1')).toThrow(AuthError);
+    expect(() => assertIdTokenNonce('not-a-jwt', 'n-1')).toThrow(AuthError);
   });
 });
 

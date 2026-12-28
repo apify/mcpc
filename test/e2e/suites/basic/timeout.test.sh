@@ -56,6 +56,20 @@ assert_success
 test_pass
 
 # =============================================================================
+# Test: --timeout applies only to the command it was given to
+# =============================================================================
+
+test_case "--timeout does not apply to a command running next to it"
+$MCPC "$SESSION2" tools-call slow ms:=10000 --timeout 3 >/dev/null 2>&1 &
+short_pid=$!
+sleep 1 # let it reach the server first
+run_mcpc "$SESSION2" tools-call slow ms:=4000
+wait "$short_pid" || true
+assert_success
+assert_contains "$STDOUT" "Waited 4000ms"
+test_pass
+
+# =============================================================================
 # Test: --timeout with --json outputs valid JSON error
 # =============================================================================
 
@@ -65,6 +79,28 @@ test_case "timeout error with --json outputs valid JSON to stderr"
 run_mcpc "$SESSION3" --json tools-call slow ms:=10000 --timeout 2
 assert_failure
 assert_json_valid "$STDERR" "timeout error should be valid JSON in --json mode"
+test_pass
+
+# =============================================================================
+# Test: session shortcuts reject a --timeout that is not a positive number
+# =============================================================================
+
+test_case "session info rejects a --timeout that is not a number"
+run_mcpc "$SESSION2" --timeout abc
+assert_failure
+assert_contains "$STDERR" "Invalid --timeout"
+test_pass
+
+test_case "session info rejects --timeout=<value> that is not a number"
+run_mcpc "$SESSION2" --timeout=abc
+assert_failure
+assert_contains "$STDERR" "Invalid --timeout"
+test_pass
+
+test_case "tools-call <tool> --help rejects a --timeout that is not a number"
+run_mcpc "$SESSION2" tools-call echo --help --timeout abc
+assert_failure
+assert_contains "$STDERR" "Invalid --timeout"
 test_pass
 
 test_done

@@ -602,6 +602,7 @@ async function main() {
         clientId: OAUTH_CLIENT_ID,
         clientSecret: OAUTH_CLIENT_SECRET,
         noMetadata: OAUTH_NO_METADATA,
+        authCode: process.env.OAUTH_AUTH_CODE === 'true',
       });
       if (handled) {
         return;

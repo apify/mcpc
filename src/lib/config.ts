@@ -10,7 +10,7 @@ import type { McpConfig, ServerConfig } from './types.js';
 import { ClientError } from './errors.js';
 import { createLogger } from './logger.js';
 import { getOwnProperty, setOwnProperty } from './own-property.js';
-import { normalizeServerUrl, redactServerConfig } from './utils.js';
+import { normalizeServerUrl, redactServerConfig, stripBom } from './utils.js';
 
 const logger = createLogger('config');
 
@@ -30,7 +30,7 @@ export function loadConfig(configPath: string): McpConfig {
 
     // Recognize the servers object with the same function config discovery uses, so the entry
     // a discovery check looked at is always the entry a connect would load.
-    const config = asMcpConfig(JSON.parse(content));
+    const config = asMcpConfig(JSON.parse(stripBom(content)));
     if (!config) {
       throw new ClientError(
         `Invalid config file format: missing or invalid "mcpServers" (or "servers") field.\n` +
@@ -492,7 +492,7 @@ export function scanMcpConfigFiles(options?: {
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(content);
+      parsed = JSON.parse(stripBom(content));
     } catch (error) {
       errors.push({ ...candidate, error: sanitizeJsonError((error as Error).message) });
       continue;

@@ -10,14 +10,14 @@ Run one scenario locally:
 
 ```bash
 pnpm run build
-npx -y @modelcontextprotocol/conformance client \
+pnpm exec conformance client \
   --command "node test/conformance/client.mjs" \
   --scenario auth/client-credentials-basic \
   --timeout 180000
 ```
 
 List everything the framework offers with
-`npx -y @modelcontextprotocol/conformance list --client`.
+`pnpm exec conformance list --client`.
 
 In CI the scenarios run via `.github/workflows/conformance.yml`, which the
 release workflow depends on — a conformance regression blocks a release.
@@ -34,7 +34,9 @@ PR — the same rule that applies to `test/e2e`. Two failure modes to avoid:
 - A new feature ships with a scenario already available upstream and nobody
   wires it up.
 
-When upgrading the conformance package, re-run `list --client` and check for
+The conformance package is pinned in `package.json`, so a new upstream version
+cannot break a release on its own. When upgrading it, run every scenario (CI on
+pull requests does not run them), then re-run `list --client` and check for
 newly added scenarios.
 
 ## Covered
@@ -45,6 +47,13 @@ newly added scenarios.
 | `tools_call` | `tools-list`/`tools-get`/`tools-call` argument-parsing paths; `--task` is refused when the server has no `tasks` capability |
 | `auth/client-credentials-basic` | `login --grant client-credentials` with `client_secret_basic`, incl. RFC 9728 discovery of an authorization server on another origin |
 | `auth/client-credentials-jwt` | The same via `private_key_jwt` (`--client-key`), signed with ES256 |
+| `auth/metadata-default`, `auth/metadata-var1`, `auth/metadata-var2` | Interactive `login` (authorization code + PKCE): discovery of protected-resource and authorization-server metadata at the default and path-based locations |
+| `auth/scope-from-scopes-supported`, `auth/scope-omitted-when-undefined` | Which `scope` the authorization request carries |
+| `auth/token-endpoint-auth-basic`, `-post`, `-none` | The token-endpoint client authentication method the server registered |
+| `auth/pre-registration` | `login --client-id --client-secret` against a server without dynamic registration |
+| `auth/2025-03-26-oauth-endpoint-fallback` | Default endpoints when a 2025-03-26 server publishes no metadata |
+| `auth/resource-mismatch` | `login` refuses when the protected resource metadata names another server |
+| `auth/offline-access-scope`, `auth/offline-access-not-supported` | `offline_access` is requested only when the server supports it |
 | `dns-rebinding-protection` | Server scenario, run through `mcpc connect --proxy` by `server.mjs` (see below): the proxy rejects non-loopback `Host`/`Origin` headers and accepts loopback ones |
 
 `sse-retry` is implemented but excluded from default runs: it surfaces a known
@@ -53,13 +62,25 @@ mcpc SSE-reconnect timing issue. Run it explicitly with
 
 ## Not covered yet
 
-The interactive `auth/*` scenarios — metadata discovery variants, CIMD, scope
-selection and step-up, token-endpoint auth methods, pre-registration,
-2025-03-26 backcompat, and the SEP-990 cross-app-access flow — all drive the
-authorization-code grant, which opens a browser. Supporting them needs the
-adapter to intercept the browser launch and complete the redirect itself; the
-non-interactive client-credentials scenarios above were wired up first because
-they need no such scaffolding.
+The interactive scenarios above need nobody at a browser: the adapter puts a
+stand-in for the platform's browser launcher (`xdg-open`, `open`) first on
+`PATH`, and it follows the authorization redirect to mcpc's loopback callback.
+`mcpc login` itself runs unchanged, with stdin detached so it skips the "Press
+Enter" prompt. (Not on Windows, where the browser is opened through `rundll32`.)
+
+These interactive `auth/*` scenarios do not pass yet and are left out of CI;
+each is a gap in mcpc, not in the adapter:
+
+| Scenario | What happens |
+| --- | --- |
+| `auth/metadata-var3` | Discovery misses the authorization server metadata, so registration goes to `/register` on the wrong origin (404) |
+| `auth/2025-03-26-oauth-metadata-backcompat` | Login stops on an issuer mismatch (`/` expected, `/oauth` advertised) |
+| `auth/scope-from-www-authenticate` | `login` does not request the scope named in the server's `WWW-Authenticate` challenge |
+| `auth/scope-step-up`, `auth/scope-retry-limit` | A 403 `insufficient_scope` is reported, never followed by a second authorization (mcpc only authorizes in `login`) |
+| `auth/basic-cimd` | All checks pass, with one warning: the URL-based client ID is not used although the server advertises CIMD support |
+
+`auth/cross-app-access-complete-flow` (SEP-990) has not been tried with the
+stand-in browser yet.
 
 `elicitation-sep1034-client-defaults` is intentionally out of scope: mcpc
 implements no elicitation (it never prompts for input, the same reason sampling
@@ -99,4 +120,4 @@ node test/conformance/server.mjs
 
 The runner starts the existing local e2e server, connects an isolated named session, and binds its proxy to `127.0.0.1`. The reference `dns-rebinding-protection` scenario checks rejection of invalid Host/Origin headers and acceptance of valid localhost requests. Readiness and commands are bounded; session and server cleanup run on success, failure and interruption. No remote MCP service or credentials are required.
 
-The server lane runs by default in the reusable conformance workflow, so it also gates releases. Like the existing client lane it resolves the conformance package through `npx -y`; set `CONFORMANCE_PACKAGE_VERSION` to a published version for a pinned local run. Remaining server scenarios need fixtures and are not covered yet.
+The server lane runs by default in the reusable conformance workflow, so it also gates releases. It passes `--spec-version 2025-11-25`, the only revision the proxy serves; without it the suite tests the latest one. Remaining server scenarios need fixtures and are not covered yet.
