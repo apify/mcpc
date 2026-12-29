@@ -42,6 +42,9 @@ export async function withFileLock<T>(
     logger.debug(`Acquiring file lock for ${filePath}`);
     release = await lockfile.lock(filePath, {
       stale: 10000, // Consider lock stale after 10s (handles crashed processes)
+      // Do not resolve symlinks first: that happens before the lock is held, and Bun's realpath()
+      // fails with ENOENT when another process atomically replaces the file at that moment
+      realpath: false,
       retries: {
         retries: 10,
         minTimeout: 200,
