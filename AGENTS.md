@@ -714,6 +714,7 @@ When implementing features:
 14. **Lazy-load large or special-purpose dependencies** - Command startup time matters: `mcpc` is invoked once per shell command, so everything statically imported by `src/cli/index.ts` or `src/bridge/index.ts` is paid on _every_ invocation. Any dependency that is large, or only needed by a specific command or feature, must be loaded lazily with a dynamic `await import(...)` at the point of use (type-only imports are free and stay static). Never re-export such a module from a barrel file (`index.ts`) — that silently makes it eager again. Example: the x402 feature's viem crypto code is loaded only when x402 is actually used, and viem itself is tree-shaken into a self-contained bundle at build time (`scripts/bundle-viem.mjs`, boundary module `src/lib/x402/viem.ts`) so it stays a devDependency instead of adding ~35 MB to every user's install. Before adding a heavy dependency, prefer this bundle-behind-a-boundary pattern over adding it to `dependencies`.
 15. **Protocol-era awareness** - Never advertise something that cannot work on the negotiated protocol version. Servers advertise capabilities on their own terms (a 2026-07-28 server may still send `logging`), so any capability list, "Available commands" block, or next-step hint must be filtered through the era: use `isModernProtocolVersion()` from `src/core/protocol.ts` (dependency-free, safe to import in the CLI) to hide or annotate the parts that would only error out, and keep the wording consistent with the error the command itself would print. The `--json` output stays untouched — it mirrors the server response verbatim.
 16. **Unit-suffixed duration names** - Every internal variable, parameter, field, or constant holding a duration must carry its unit in the name: `timeoutSecs`/`timeoutMillis` for camelCase, `_SECS`/`_MILLIS` for constants (e.g. `KEEPALIVE_INTERVAL_MILLIS`). Never introduce a bare `timeout`, `interval`, `delay`, etc. Exceptions are externally-defined names that must keep their spelling: the `--timeout` CLI flag, the `timeout` field in mcp.json/sessions.json (`ServerConfig`), MCP SDK options (`RequestOptions.timeout`), Node/library options (`execFileSync` `timeout`, proper-lockfile `maxTimeout`), and wire-format fields (x402 `maxTimeoutSeconds`, OAuth `expires_in`). Convert units at the boundary where the external value enters internal code.
+17. **One syntax for time options** - Every option that takes a duration is written `--name <time>` and parsed with `parseDurationOption()` in `src/cli/parser.ts` (seconds or `30s`/`5m`/`1h`/`1d`; zero, negative, malformed and too long values are errors). Say `in seconds or like 5m` in its description and add `timeHelp()` to the command's help.
 
 ## Debugging
 
@@ -752,7 +753,7 @@ Bridge logs location: `~/.mcpc/logs/bridge-<session>.log`
   - `prompts-list`, `prompts-get`
   - `completion-complete` (prompt argument and resource template variable suggestions)
   - `tasks-list`, `tasks-get`, `tasks-result`, `tasks-cancel`
-  - `skills-list`, `skills-get` (skills extension: manifest-verified reads)
+  - `skills-list`, `skills-get` (Skills extension: manifest-verified reads)
   - `events-list`, `events-get`, `events-poll`, `events-stream`, `events-subscribe`, `events-unsubscribe` (Events extension; webhooks are registered for the user's own receiver, mcpc never runs one)
   - Tasks extension (`io.modelcontextprotocol/tasks`, 2026-07-28): server-directed task creation on `tools-call`, `tasks/get` polling at the server's `pollIntervalMs`, cooperative `tasks/cancel`, the `Mcp-Name` routing header, and a per-session task record standing in for the missing `tasks/list`
   - `grep` (per-session and global), `logs` (with `--follow`)
@@ -889,5 +890,7 @@ Faster tool calls and a fix for empty server responses.
 # Misc
 
 When writing titles of sections in README and code, do not capitalize first letters (e.g. "Session management" instead of "Session Management")
+
+Write the names of the MCP extensions with a capital letter: the Tasks, Skills and Events extensions. The things themselves stay lowercase ("a task", "server's skills"), and so do identifiers such as `io.modelcontextprotocol/tasks` and the 2025-11-25 `tasks` capability.
 
 Never add files to git or commit yourself during local development — i.e. interactive Claude Code sessions running on the user's own machine. This does not apply to Claude Code on the web (the managed remote execution environment), where committing and pushing your changes to the designated branch is part of the expected workflow.

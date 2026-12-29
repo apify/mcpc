@@ -27,7 +27,8 @@ import {
 } from '../output.js';
 import { getWallet, saveWallet, removeWallet } from '../../lib/wallets.js';
 import { ClientError, isMcpError } from '../../lib/errors.js';
-import { getJsonFromEnv } from '../parser.js';
+import { timeHelp } from '../help-text.js';
+import { getJsonFromEnv, parseDurationOption } from '../parser.js';
 import type { OutputMode } from '../../lib/types.js';
 import { signPayment, parsePaymentRequired } from '../../lib/x402/signer.js';
 
@@ -272,6 +273,12 @@ interface SignOptions {
 }
 
 async function signPaymentCommand(options: SignOptions): Promise<void> {
+  // The signed expiry is a timestamp in whole seconds
+  const expiryOverrideSecs =
+    options.expiry !== undefined
+      ? Math.ceil(parseDurationOption('--expiry', options.expiry))
+      : undefined;
+
   const wallet = await getWallet();
   if (!wallet) {
     throw new ClientError('No wallet configured. Create one with: mcpc x402 init');
@@ -293,14 +300,6 @@ async function signPaymentCommand(options: SignOptions): Promise<void> {
     if (isNaN(amountUsd) || amountUsd <= 0)
       throw new ClientError('--amount must be a positive number.');
     amountOverride = BigInt(Math.round(amountUsd * 10 ** USDC_DECIMALS));
-  }
-
-  let expiryOverrideSecs: number | undefined;
-  if (options.expiry) {
-    expiryOverrideSecs = parseInt(options.expiry, 10);
-    if (isNaN(expiryOverrideSecs) || expiryOverrideSecs <= 0) {
-      throw new ClientError('--expiry must be a positive number of seconds.');
-    }
   }
 
   // Sign using shared signer
@@ -399,7 +398,7 @@ export async function handleX402Command(args: string[]): Promise<void> {
       `
 ${chalk.bold('sign options:')}
   --amount <usd>         Override amount in USD (for upto: max authorization cap)
-  --expiry <seconds>     Override expiry in seconds
+  --expiry <time>        Override expiry, in seconds or like 5m
   --scheme <preference>  Payment scheme: auto (default), upto, or exact
   --no-approve           Skip the upto Permit2 allowance check & auto-approval
 
@@ -472,7 +471,7 @@ ${jsonHelp('`{ address, createdAt, balances: { eth, usdc } | null }` (null if no
     .description('Sign a payment from a base64 PAYMENT-REQUIRED header')
     .helpOption('-h, --help', 'Display help')
     .option('--amount <usd>', 'Override amount in USD (for upto: max authorization cap)')
-    .option('--expiry <seconds>', 'Override expiry in seconds')
+    .option('--expiry <time>', 'Override expiry, in seconds or like 5m')
     // No "(default: auto)" in the text — Commander appends the default value itself
     .option('--scheme <auto|upto|exact>', 'Payment scheme preference', 'auto')
     .option('--no-approve', 'Skip the upto Permit2 allowance check & auto-approval')
@@ -482,7 +481,7 @@ ${jsonHelp('`{ address, createdAt, balances: { eth, usdc } | null }` (null if no
 Signs the given base64-encoded PAYMENT-REQUIRED header offline using the configured
 wallet and prints the resulting PAYMENT-SIGNATURE header (plus an MCP config snippet)
 to stdout. Useful for pre-signing payments or integrating with other MCP clients.
-${jsonHelp('`{ paymentSignature, from, to, amount, amountAtomicUnits, network, expiresAt }`')}`
+${timeHelp()}${jsonHelp('`{ paymentSignature, from, to, amount, amountAtomicUnits, network, expiresAt }`')}`
     )
     .action(
       async (

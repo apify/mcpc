@@ -1892,7 +1892,7 @@ class BridgeProcess {
 
         case 'listTasks': {
           const cursor = message.params as string | undefined;
-          // The 2026-07-28 tasks extension has no tasks/list: a client can only follow the
+          // The 2026-07-28 Tasks extension has no tasks/list: a client can only follow the
           // tasks it created, which is exactly the record this bridge keeps.
           result = this.tracksTasksLocally()
             ? await this.listTrackedTasks()
@@ -2039,7 +2039,7 @@ class BridgeProcess {
   // Every task this session creates is recorded when it is created. On 2025-11-25
   // connections the record exists for crash recovery only: the server's `tasks/list` is
   // the listing, so an entry is dropped once its result has been delivered. On 2026-07-28
-  // connections the tasks extension has no listing — a client can only follow the tasks
+  // connections the Tasks extension has no listing — a client can only follow the tasks
   // it created — so the record is also what `tasks-list` shows there, and entries stay
   // until the server no longer knows the task (`listTrackedTasks` prunes those).
 

@@ -116,6 +116,10 @@ MCP session commands (after connecting):
   <@session> request <method> [param:=val ... | <json> | <stdin]
   <@session> logs [-n N] [--follow] [--since 1h]
 
+Time values:
+  <time> is a number of seconds (90), or a number with a unit: s, m, h, d or w (30s,
+  1.5h, 7d). It must be more than zero. --timeout can be at most 24d.
+
 Run "mcpc" without arguments to show active sessions and OAuth profiles.
 Run "mcpc --json" to get the same data as `{ sessions: [...], profiles: [...] }`.
 
@@ -403,7 +407,7 @@ Commands:
 
 sign options:
   --amount <usd>         Override amount in USD (for upto: max authorization cap)
-  --expiry <seconds>     Override expiry in seconds
+  --expiry <time>        Override expiry, in seconds or like 5m
   --scheme <preference>  Payment scheme: auto (default), upto, or exact
   --no-approve           Skip the upto Permit2 allowance check & auto-approval
 
@@ -468,7 +472,7 @@ Sign a payment from a base64 PAYMENT-REQUIRED header
 
 Options:
   --amount <usd>              Override amount in USD (for upto: max authorization cap)
-  --expiry <seconds>          Override expiry in seconds
+  --expiry <time>             Override expiry, in seconds or like 5m
   --scheme <auto|upto|exact>  Payment scheme preference (default: "auto")
   --no-approve                Skip the upto Permit2 allowance check & auto-approval
   -h, --help                  Display help
@@ -476,6 +480,10 @@ Options:
 Signs the given base64-encoded PAYMENT-REQUIRED header offline using the configured
 wallet and prints the resulting PAYMENT-SIGNATURE header (plus an MCP config snippet)
 to stdout. Useful for pre-signing payments or integrating with other MCP clients.
+
+Time values:
+  <time> is a number of seconds (90), or a number with a unit: s, m, h, d or w (30s,
+  1.5h, 7d). It must be more than zero.
 
 JSON output (--json):
   `{ paymentSignature, from, to, amount, amountAtomicUnits, network, expiresAt }`
@@ -542,6 +550,10 @@ Commands:
   server-discover                       Ask the server what it supports (MCP 2026-07-28+).
   request <method> [params...]          Send any JSON-RPC request (low-level).
   logs                                  Show or follow the bridge log file for this session.
+
+Time values:
+  <time> is a number of seconds (90), or a number with a unit: s, m, h, d or w (30s,
+  1.5h, 7d). It must be more than zero. --timeout can be at most 24d.
 
 Output:
   When no command is given, shows session, server info, capabilities, and tools.
@@ -1129,6 +1141,10 @@ Notes:
   A null cursor means that the server keeps no past events of this type, so events
   between two polls are lost. Use events-stream to get them all.
 
+Time values:
+  <time> is a number of seconds (90), or a number with a unit: s, m, h, d or w (30s,
+  1.5h, 7d). It must be more than zero. --timeout can be at most 24d.
+
 Examples:
   mcpc @<session> events-poll build.finished --wait --timeout 10m
   cursor=$(mcpc @<session> events-poll build.finished --json | jq -r .cursor)
@@ -1167,6 +1183,10 @@ Notes:
   Only events go to stdout, one per line. Interrupted connections are restored.
   To continue later, pass the cursor of the last event to --cursor. An event or two may
   then come again, so skip the `eventId`s you have already seen.
+
+Time values:
+  <time> is a number of seconds (90), or a number with a unit: s, m, h, d or w (30s,
+  1.5h, 7d). It must be more than zero. --timeout can be at most 24d.
 
 Examples:
   mcpc @<session> events-stream build.finished branch:=main
@@ -1215,6 +1235,10 @@ Notes:
   missed if it did expire. mcpc does not renew it, and closing the session does not end
   it.
   A new --secret in the same command replaces the old one.
+
+Time values:
+  <time> is a number of seconds (90), or a number with a unit: s, m, h, d or w (30s,
+  1.5h, 7d). It must be more than zero.
 
 Examples:
   mcpc @<session> events-subscribe build.finished https://example.com/hook \
@@ -1348,10 +1372,10 @@ Usage: mcpc @<session> logs [options]
 Show or follow the bridge log file for this session.
 
 Options:
-  -n, --tail <n>   Number of recent lines to show (default: 50)
-  --follow         Stream new log lines as they are written
-  --since <value>  Only show entries newer than a duration (30s, 5m, 2h, 1d) or ISO timestamp
-  --json           Output in JSON format
+  -n, --tail <n>  Number of recent lines to show (default: 50)
+  --follow        Stream new log lines as they are written
+  --since <time>  Max entry age, in seconds or like 5m, or ISO timestamp
+  --json          Output in JSON format
 
 Examples:
   mcpc @<session> logs                  Last 50 lines
@@ -1364,6 +1388,10 @@ Notes:
   Reads ~/.mcpc/logs/bridge-@<session>.log and transparently spans
   rotated files (.log.1 … .log.5) when -n or --since needs older lines.
   Continuation lines (e.g. stack traces) fold into the preceding entry's msg.
+
+Time values:
+  <time> is a number of seconds (90), or a number with a unit: s, m, h, d or w (30s,
+  1.5h, 7d). It must be more than zero.
 
 JSON output (--json):
   Array of log records (JSONL when streaming with --follow):

@@ -18,6 +18,7 @@ import {
   EVENTS_SCHEMA_URL,
   TASKS_SPEC_URL,
   SESSION_DETAILS_HELP,
+  timeHelp,
   outputHelp,
   serverDetailsJsonHelp,
 } from './help-text.js';
@@ -144,7 +145,7 @@ function getOptionsFromCommand(command: Command): HandlerOptions {
   };
 
   // Only include optional properties if they're present
-  if (opts.timeout) {
+  if (opts.timeout !== undefined) {
     options.timeoutSecs = parseTimeoutSecs(opts.timeout as string);
   }
   if (opts.profile === false) {
@@ -504,7 +505,7 @@ ${chalk.bold('MCP session commands (after connecting):')}
   <@session> ${theme.cyan('server-discover')}
   <@session> ${theme.cyan('request')} <method> [param:=val ... | <json> | <stdin]
   <@session> ${theme.cyan('logs')} [-n N] [--follow] [--since 1h]
-
+${timeHelp('--timeout can be at most 24d.')}
 Run "mcpc" without arguments to show active sessions and OAuth profiles.
 Run "mcpc --json" to get the same data as \`{ sessions: [...], profiles: [...] }\`.
 
@@ -1186,7 +1187,7 @@ ${jsonHelp(
   );
 
   // The Task shape differs per protocol era: the 2025-11-25 core schema defines one, the
-  // 2026-07-28 tasks extension another. Every task command prints whichever the connection
+  // 2026-07-28 Tasks extension another. Every task command prints whichever the connection
   // uses, so they all describe both, in this order, and link both schema pages.
   const taskJsonShapes = [
     'on MCP 2025-11-25: `{ taskId, status, ttl, createdAt, lastUpdatedAt, statusMessage?, pollInterval? }`',
@@ -1562,7 +1563,7 @@ ${chalk.bold('Notes:')}
   error.
   A null cursor means that the server keeps no past events of this type, so events
   between two polls are lost. Use events-stream to get them all.
-
+${timeHelp('--timeout can be at most 24d.')}
 ${chalk.bold('Examples:')}
   mcpc ${session} events-poll build.finished --wait --timeout 10m
   cursor=$(mcpc ${session} events-poll build.finished --json | jq -r .cursor)
@@ -1599,7 +1600,7 @@ ${chalk.bold('Notes:')}
   Only events go to stdout, one per line. Interrupted connections are restored.
   To continue later, pass the cursor of the last event to --cursor. An event or two may
   then come again, so skip the \`eventId\`s you have already seen.
-
+${timeHelp('--timeout can be at most 24d.')}
 ${chalk.bold('Examples:')}
   mcpc ${session} events-stream build.finished branch:=main
   mcpc ${session} events-stream build.finished --json --timeout 8h >> builds.jsonl
@@ -1644,7 +1645,7 @@ ${chalk.bold('Notes:')}
   missed if it did expire. mcpc does not renew it, and closing the session does not end
   it.
   A new --secret in the same command replaces the old one.
-
+${timeHelp()}
 ${chalk.bold('Examples:')}
   mcpc ${session} events-subscribe build.finished https://example.com/hook \\
     branch:=main --secret "$WEBHOOK_SECRET" --ttl 1d
@@ -1855,10 +1856,7 @@ ${jsonHelp(
     .description('Show or follow the bridge log file for this session.')
     .option('-n, --tail <n>', 'Number of recent lines to show (default: 50)')
     .option('--follow', 'Stream new log lines as they are written')
-    .option(
-      '--since <value>',
-      'Only show entries newer than a duration (30s, 5m, 2h, 1d) or ISO timestamp'
-    )
+    .option('--since <time>', 'Max entry age, in seconds or like 5m, or ISO timestamp')
     .addHelpText(
       'after',
       `
@@ -1873,10 +1871,10 @@ ${chalk.bold('Notes:')}
   Reads ~/.mcpc/logs/bridge-${session}.log and transparently spans
   rotated files (.log.1 … .log.5) when -n or --since needs older lines.
   Continuation lines (e.g. stack traces) fold into the preceding entry's msg.
-${jsonHelp(
-  'Array of log records (JSONL when streaming with --follow)',
-  '`[{ time, level, context?, msg } | { raw }, ...]`'
-)}`
+${timeHelp()}${jsonHelp(
+        'Array of log records (JSONL when streaming with --follow)',
+        '`[{ time, level, context?, msg } | { raw }, ...]`'
+      )}`
     )
     .action(async (opts, command) => {
       const tail = opts.tail !== undefined ? parseInt(opts.tail as string, 10) : undefined;
@@ -1889,7 +1887,7 @@ ${jsonHelp(
         ...getOptionsFromCommand(command),
         ...(tail !== undefined && { tail }),
         ...(opts.follow && { follow: true }),
-        ...(opts.since && { since: opts.since as string }),
+        ...(opts.since !== undefined && { since: opts.since as string }),
       });
     });
 }
@@ -1952,7 +1950,7 @@ function createSessionProgram(sessionData?: SessionData): Command {
     .option('--timeout <time>', 'Request timeout, in seconds or like 5m (default: 60)')
     .option('--max-chars <n>', 'Truncate output to n characters (ignored in --json mode)')
     .option('--insecure', 'Skip TLS certificate verification (for self-signed certs)')
-    .addHelpText('after', SESSION_DETAILS_HELP);
+    .addHelpText('after', timeHelp('--timeout can be at most 24d.') + SESSION_DETAILS_HELP);
 
   return program;
 }

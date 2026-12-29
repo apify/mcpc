@@ -400,8 +400,8 @@ export function validateArgValues(args: string[]): void {
     }
 
     // Validate --timeout is a duration
-    if (arg === '--timeout' && nextArg) {
-      parseTimeoutSecs(nextArg);
+    if (arg === '--timeout' || arg.startsWith('--timeout=')) {
+      parseTimeoutSecs(getTimeoutArg(args.slice(i)) ?? '');
     }
 
     // Validate --proxy format (but don't parse yet, just check basic format)
@@ -415,34 +415,60 @@ export function validateArgValues(args: string[]): void {
   }
 }
 
+const DAY_SECS = 24 * 60 * 60;
+
 /** Longest `--timeout`: a timer set further ahead (2^31 ms) would fire at once instead. */
-const MAX_TIMEOUT_SECS = 24 * 24 * 60 * 60;
+const MAX_TIMEOUT_SECS = 24 * DAY_SECS;
+
+/** Longest duration of the options that set no timer, about 10 years. */
+const MAX_DURATION_SECS = 3650 * DAY_SECS;
 
 /**
- * Parse the value of `--timeout`: seconds, or a duration such as `5m` or `1h`.
- * @throws ClientError if it is not a positive duration
+ * Parse the value of an option that takes a duration: seconds, or a number with a unit such
+ * as `5m` or `1h`. Every such option goes through here, so that all accept the same values.
+ *
+ * @param flag - The option, for the error message
+ * @param limits.maxSecs - Longest duration to accept, in whole days
+ * @param limits.alternative - What else the option accepts, for the error message
+ * @throws ClientError if it is not a duration, not positive, or too long
  */
-export function parseTimeoutSecs(value: string): number {
-  const timeoutSecs = parseDurationSecs(value);
-  if (timeoutSecs === null || timeoutSecs <= 0) {
+export function parseDurationOption(
+  flag: string,
+  value: string,
+  { maxSecs = MAX_DURATION_SECS, alternative }: { maxSecs?: number; alternative?: string } = {}
+): number {
+  const secs = parseDurationSecs(value);
+  if (secs === null || secs <= 0) {
     throw new ClientError(
-      `Invalid --timeout value: "${value}". Must be a positive number of seconds, or a duration like 30s, 5m or 1h.`
+      `Invalid ${flag} value: "${value}". Must be a positive number of seconds, ` +
+        `or a duration like 30s, 5m, 1h or 1d${alternative ? `, or ${alternative}` : ''}.`
     );
   }
-  if (timeoutSecs > MAX_TIMEOUT_SECS) {
-    throw new ClientError(`Invalid --timeout value: "${value}". The longest timeout is 24d.`);
+  if (secs > maxSecs) {
+    throw new ClientError(
+      `Invalid ${flag} value: "${value}". Must be at most ${maxSecs / DAY_SECS}d.`
+    );
   }
-  return timeoutSecs;
+  return secs;
+}
+
+/**
+ * Parse the value of `--timeout`, see {@link parseDurationOption}.
+ * @throws ClientError if it is not valid
+ */
+export function parseTimeoutSecs(value: string): number {
+  return parseDurationOption('--timeout', value, { maxSecs: MAX_TIMEOUT_SECS });
 }
 
 /**
  * The raw value of `--timeout`, written as `--timeout <secs>` or `--timeout=<secs>`
- * (Commander accepts both, so the hand-parsed session shortcuts must too).
+ * (Commander accepts both, so the hand-parsed session shortcuts must too). Empty when the
+ * value is missing.
  */
 export function getTimeoutArg(args: string[]): string | undefined {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === '--timeout') return args[i + 1];
+    if (arg === '--timeout') return args[i + 1] ?? '';
     if (arg?.startsWith('--timeout=')) return arg.slice('--timeout='.length);
   }
   return undefined;

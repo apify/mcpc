@@ -2076,7 +2076,7 @@ function formatTransportKind(transport: TransportKind): string {
 }
 
 /**
- * Settings the server declared for the skills extension, or `undefined` when it did not
+ * Settings the server declared for the Skills extension, or `undefined` when it did not
  * declare it at all (an empty object means "supported, with no optional features").
  */
 function skillsExtensionSettings(
@@ -2087,7 +2087,7 @@ function skillsExtensionSettings(
 
 /**
  * One capability line per extension the server declares, minus the `rendered` ids the
- * caller has already put on the screen itself (skills, which gets a line carrying the
+ * caller has already put on the screen itself (Skills, which gets a line carrying the
  * settings it was declared with).
  *
  * Extensions are opt-in on both sides, so a server declaring one says nothing about what
@@ -2173,22 +2173,22 @@ function formatCapabilityList(
         ? ' (with directory reads)'
         : ''
       : ` ${chalk.gray(`(not usable on MCP ${protocolVersion})`)}`;
-    list.push(`${bullet} skills${note}`);
+    list.push(`${bullet} Skills${note}`);
     rendered.push(SKILLS_EXTENSION_KEY);
   }
 
-  // The tasks extension is likewise a 2026-07-28 thing: on a modern connection the
+  // The Tasks extension is likewise a 2026-07-28 thing: on a modern connection the
   // generic extension line below says it all, while a 2025-era server declaring it gets
-  // the same out-of-era note as skills (its tasks run through the core protocol there).
+  // the same out-of-era note as Skills (its tasks run through the core protocol there).
   if (!isModern && declaredExtensionSettings(capabilities, TASKS_EXTENSION_KEY)) {
-    list.push(`${bullet} tasks ${chalk.gray(`(extension, not usable on MCP ${protocolVersion})`)}`);
+    list.push(`${bullet} Tasks ${chalk.gray(`(extension, not usable on MCP ${protocolVersion})`)}`);
     rendered.push(TASKS_EXTENSION_KEY);
   }
 
-  // Same for events
+  // Same for Events
   if (!isModern && declaredExtensionSettings(capabilities, EVENTS_EXTENSION_KEY)) {
     list.push(
-      `${bullet} events ${chalk.gray(`(extension, not usable on MCP ${protocolVersion})`)}`
+      `${bullet} Events ${chalk.gray(`(extension, not usable on MCP ${protocolVersion})`)}`
     );
     rendered.push(EVENTS_EXTENSION_KEY);
   }

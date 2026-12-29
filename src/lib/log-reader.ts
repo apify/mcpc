@@ -10,7 +10,6 @@ import { createReadStream, watch as fsWatch, type FSWatcher, type Stats } from '
 import { join } from 'path';
 import { StringDecoder } from 'node:string_decoder';
 import { getLogsDir } from './utils.js';
-import { parseDurationMillis } from './duration.js';
 
 /**
  * A parsed log record. All fields are optional to keep the JSON output compact:
@@ -221,15 +220,10 @@ export async function readRecentLogLines(
 }
 
 /**
- * Resolve `--since <value>` to an absolute Date.
- * Accepts duration shorthand (treated as relative to now) or an ISO 8601 timestamp.
- * Returns null if the input cannot be parsed.
+ * Parse an ISO 8601 timestamp, as accepted by `--since`.
+ * Returns null if the input is anything else.
  */
-export function resolveSince(input: string): Date | null {
-  const millis = parseDurationMillis(input);
-  if (millis !== null) {
-    return new Date(Date.now() - millis);
-  }
+export function parseIsoTimestamp(input: string): Date | null {
   // Date.parse also accepts non-ISO values, e.g. "5" as May 2001.
   if (!ISO_DATE_RE.test(input)) return null;
   const t = Date.parse(input);

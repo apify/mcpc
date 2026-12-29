@@ -1,41 +1,25 @@
 /**
  * Durations typed by the user, such as `--timeout 5m`, `--max-age 1h` or `logs --since 30s`.
+ * The CLI options read them through `parseDurationOption()` in `src/cli/parser.ts`.
  *
  * Dependency-free: the CLI argument parser imports it on every invocation.
  */
 
-/**
- * Parse a duration shorthand like "30s", "5m", "2h", "1d", "1w" into milliseconds.
- * Returns null for unparseable input, including a number without a unit.
- */
-export function parseDurationMillis(input: string): number | null {
-  const m = /^(\d+)\s*(s|sec|secs|m|min|mins|h|hr|hrs|d|day|days|w|wk|wks)$/i.exec(input.trim());
-  if (!m || !m[1] || !m[2]) return null;
-  const n = parseInt(m[1], 10);
-  const unit = m[2].toLowerCase();
-  const SEC_MILLIS = 1000;
-  const MIN_MILLIS = 60 * SEC_MILLIS;
-  const HOUR_MILLIS = 60 * MIN_MILLIS;
-  const DAY_MILLIS = 24 * HOUR_MILLIS;
-  const WEEK_MILLIS = 7 * DAY_MILLIS;
-  if (unit.startsWith('s')) return n * SEC_MILLIS;
-  if (unit.startsWith('mi') || unit === 'm') return n * MIN_MILLIS;
-  if (unit.startsWith('h')) return n * HOUR_MILLIS;
-  if (unit.startsWith('d')) return n * DAY_MILLIS;
-  if (unit.startsWith('w')) return n * WEEK_MILLIS;
-  return null;
-}
+const DURATION_RE = /^(\d+(?:\.\d+)?)\s*(s|sec|secs|m|min|mins|h|hr|hrs|d|day|days|w|wk|wks)?$/i;
+
+/** Seconds in a unit, by its first letter */
+const UNIT_SECS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86_400, w: 604_800 };
 
 /**
- * Parse a duration option into seconds: a plain number is seconds ("90", "1.5"), and the
- * shorthand of {@link parseDurationMillis} works too ("5m", "1h"). Returns null for
- * anything else.
+ * Parse a duration into seconds, to the nearest millisecond: a plain number is seconds
+ * ("90", "1.5"), and a unit may follow it ("30s", "5m", "1.5h", "1d", "1w"). Returns null for
+ * anything else. The result can be zero, or too large for a timer or a date.
  */
 export function parseDurationSecs(input: string): number | null {
-  const trimmed = input.trim();
-  if (/^\d+(\.\d+)?$/.test(trimmed)) return Number(trimmed);
-  const millis = parseDurationMillis(trimmed);
-  return millis === null ? null : millis / 1000;
+  const match = DURATION_RE.exec(input.trim());
+  if (!match) return null;
+  const unitSecs = UNIT_SECS[(match[2] ?? 's').charAt(0).toLowerCase()] ?? 1;
+  return Math.round(Number(match[1]) * unitSecs * 1000) / 1000;
 }
 
 /** Shortest shorthand for a duration in seconds: 600 is "10m", 90 is "90s". */

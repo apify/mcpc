@@ -11,7 +11,7 @@
 # has clients declare support in the `extensions` field of the client capabilities —
 # `_meta["io.modelcontextprotocol/clientCapabilities"]` on every 2026-07-28 request, the
 # `initialize` capabilities on 2025-11-25. Each extension defines its own settings object;
-# the two auth extensions, tasks and events define none, so each is declared as `{}`.
+# the two auth extensions, Tasks and Events define none, so each is declared as `{}`.
 
 source "$(dirname "$0")/../../lib/framework.sh"
 test_init "basic/extensions"

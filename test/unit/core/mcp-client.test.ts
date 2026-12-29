@@ -266,7 +266,7 @@ describe('removed protocol methods are rejected per era', () => {
     expect(stubSdkClient.setLoggingLevel).not.toHaveBeenCalled();
   });
 
-  it('refuses task requests on a modern server that does not declare the tasks extension', async () => {
+  it('refuses task requests on a modern server that does not declare the Tasks extension', async () => {
     // The CLI appends ". For details, run: ..." to the message, so a nested wrapper
     // (and a trailing period) would render as "Failed to list tasks: This server ...s.."
     const client = await connectClient({ era: 'modern' });
@@ -327,10 +327,10 @@ describe('removed protocol methods are rejected per era', () => {
   });
 });
 
-describe('tasks extension (2026-07-28)', () => {
+describe('Tasks extension (2026-07-28)', () => {
   const createdAt = '2026-09-23T10:00:00Z';
 
-  /** A modern connection to a server that declares the tasks extension. */
+  /** A modern connection to a server that declares the Tasks extension. */
   async function connectDeclaringClient(): Promise<McpClient> {
     stubSdkClient.getServerCapabilities = vi
       .fn()

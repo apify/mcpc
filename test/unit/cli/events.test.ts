@@ -51,6 +51,7 @@ describe('buildEventsRequest', () => {
   it.each([
     [{ maxAge: '5m' }, /needs --cursor/],
     [{ maxAge: 'soon', cursor: 'c' }, /Invalid --max-age value: "soon"/],
+    [{ maxAge: '0', cursor: 'c' }, /Invalid --max-age value: "0"/],
     [{ cursor: '' }, /--cursor is empty/],
   ])('rejects %j', (options, message) => {
     expect(() => buildEventsRequest('build', { outputMode: 'json', ...options })).toThrow(message);
@@ -86,6 +87,7 @@ describe('buildSubscribeRequest', () => {
     [{ secret: 'whsec_c2hvcnQ=' }, /Invalid --secret/],
     [{ secret, ttl: 'never' }, /Invalid --ttl value: "never"/],
     [{ secret, ttl: '0' }, /Invalid --ttl value/],
+    [{ secret, ttl: '9999d' }, /Invalid --ttl value: "9999d"\. Must be at most 3650d/],
     [{ secret, maxAge: '5m' }, /needs --cursor/],
   ])('rejects %j', (options, message) => {
     expect(() => buildSubscribeRequest('build', url, { outputMode: 'json', ...options })).toThrow(
