@@ -1186,7 +1186,7 @@ ${jsonHelp(
   );
 
   // The Task shape differs per protocol era: the 2025-11-25 core schema defines one, the
-  // 2026-07-28 tasks extension another. Every task command prints whichever the connection
+  // 2026-07-28 Tasks extension another. Every task command prints whichever the connection
   // uses, so they all describe both, in this order, and link both schema pages.
   const taskJsonShapes = [
     'on MCP 2025-11-25: `{ taskId, status, ttl, createdAt, lastUpdatedAt, statusMessage?, pollInterval? }`',

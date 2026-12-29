@@ -23,7 +23,7 @@ export const SCHEMA_BASE = 'https://modelcontextprotocol.io/specification/2026-0
 export const LEGACY_SCHEMA_BASE = 'https://modelcontextprotocol.io/specification/2025-11-25/schema';
 
 /**
- * The tasks extension's spec page (MCP 2026-07-28). Its `Task` shape — `ttlMs`,
+ * The Tasks extension's spec page (MCP 2026-07-28). Its `Task` shape — `ttlMs`,
  * `pollIntervalMs`, and the inlined `result`/`error`/`inputRequests` — is defined there
  * rather than in the core schema, so the task commands link here next to the legacy page.
  */

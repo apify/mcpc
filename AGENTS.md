@@ -752,7 +752,7 @@ Bridge logs location: `~/.mcpc/logs/bridge-<session>.log`
   - `prompts-list`, `prompts-get`
   - `completion-complete` (prompt argument and resource template variable suggestions)
   - `tasks-list`, `tasks-get`, `tasks-result`, `tasks-cancel`
-  - `skills-list`, `skills-get` (skills extension: manifest-verified reads)
+  - `skills-list`, `skills-get` (Skills extension: manifest-verified reads)
   - `events-list`, `events-get`, `events-poll`, `events-stream`, `events-subscribe`, `events-unsubscribe` (Events extension; webhooks are registered for the user's own receiver, mcpc never runs one)
   - Tasks extension (`io.modelcontextprotocol/tasks`, 2026-07-28): server-directed task creation on `tools-call`, `tasks/get` polling at the server's `pollIntervalMs`, cooperative `tasks/cancel`, the `Mcp-Name` routing header, and a per-session task record standing in for the missing `tasks/list`
   - `grep` (per-session and global), `logs` (with `--follow`)
@@ -889,5 +889,7 @@ Faster tool calls and a fix for empty server responses.
 # Misc
 
 When writing titles of sections in README and code, do not capitalize first letters (e.g. "Session management" instead of "Session Management")
+
+Write the names of the MCP extensions with a capital letter: the Tasks, Skills and Events extensions. The things themselves stay lowercase ("a task", "a server's skills"), and so do identifiers such as `io.modelcontextprotocol/tasks` and the 2025-11-25 `tasks` capability.
 
 Never add files to git or commit yourself during local development — i.e. interactive Claude Code sessions running on the user's own machine. This does not apply to Claude Code on the web (the managed remote execution environment), where committing and pushing your changes to the designated branch is part of the expected workflow.

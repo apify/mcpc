@@ -14,7 +14,7 @@ import { clientExtensionDeclarations } from './extensions.js';
  * them would invite server requests that can only fail with "Method not found".
  *
  * The `extensions` map comes from `src/core/extensions.ts`, which tracks every official
- * MCP extension and mcpc's support for it. Extensions a client cannot declare (skills is
+ * MCP extension and mcpc's support for it. Extensions a client cannot declare (Skills is
  * server-declared only) or does not implement (MCP Apps) are absent by construction.
  *
  * Tasks appear twice, once per protocol generation: the top-level `tasks` capability is

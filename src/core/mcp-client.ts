@@ -141,7 +141,7 @@ function taskToUpdate(task: AnyTask): TaskUpdate {
 }
 
 /**
- * Polling cadence for the 2026-07-28 tasks extension. The server's `pollIntervalMs` wins
+ * Polling cadence for the 2026-07-28 Tasks extension. The server's `pollIntervalMs` wins
  * when it sends one (the spec has clients honor it, and servers may rate-limit clients
  * that poll faster), clamped at both ends: a floor so a degenerate hint cannot turn
  * polling into a busy loop, and a ceiling because Node coerces a timer longer than
@@ -164,7 +164,7 @@ export function taskPollDelayMillis(task: ExtensionTask): number {
 }
 
 /**
- * Whether a task request failed because the server does not know the task. The tasks
+ * Whether a task request failed because the server does not know the task. The Tasks
  * extension has servers answer `tasks/get` for an invalid or expired `taskId` with
  * JSON-RPC `-32602` (Invalid params), which McpClient wraps in a ServerError carrying the
  * SDK's error as `originalError`. Any other failure — a timeout, an auth error, a malformed
@@ -327,7 +327,7 @@ const ANY_RESULT_SCHEMA: StandardSchemaV1<unknown, unknown> = {
  * them. `_onresponse` is the SDK's documented subclass seam for that; every response is
  * delegated to the base class, rewritten or not.
  *
- * - The tasks-extension shim: a `tools/call` a 2026-07-28 server answers with a task
+ * - The Tasks extension shim: a `tools/call` a 2026-07-28 server answers with a task
  *   (`resultType: "task"`) is rewritten — see tasks-result-shim.ts.
  * - `requestVerbatim()`: the result is taken out exactly as received.
  */
@@ -939,7 +939,7 @@ export class McpClient implements IMcpClient {
   /**
    * Call a tool and return its result.
    *
-   * A 2026-07-28 server that declares the tasks extension may answer with a task handle
+   * A 2026-07-28 server that declares the Tasks extension may answer with a task handle
    * instead of the result (task creation is the server's call, not the client's). The
    * caller asked for the result, so that case is followed to its end here: the task is
    * polled until it finishes and its result is returned, exactly as if the call had been
@@ -1195,7 +1195,7 @@ export class McpClient implements IMcpClient {
   }
 
   /**
-   * Settings the server declared for the skills extension, or `undefined` when it did
+   * Settings the server declared for the Skills extension, or `undefined` when it did
    * not declare the extension at all. An empty object means "supported, no optional
    * features", which is why presence and content are distinguished here.
    */
@@ -1488,7 +1488,7 @@ export class McpClient implements IMcpClient {
   // -----------------------------------------------------------------------------------
 
   /**
-   * Settings the server declared for the tasks extension, or `undefined` when it did not
+   * Settings the server declared for the Tasks extension, or `undefined` when it did not
    * declare it (the declaration carries no settings today, so the object is `{}`).
    */
   private getTasksExtension(): Record<string, unknown> | undefined {
@@ -1497,7 +1497,7 @@ export class McpClient implements IMcpClient {
 
   /**
    * Whether `tools/call` can run as a task on this connection: on 2025-11-25 the server
-   * must advertise `tasks.requests.tools.call`; on 2026-07-28 it must declare the tasks
+   * must advertise `tasks.requests.tools.call`; on 2026-07-28 it must declare the Tasks
    * extension (and then decides per call whether to actually create one).
    */
   supportsTasksForToolCall(): boolean {

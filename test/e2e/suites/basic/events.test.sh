@@ -57,7 +57,7 @@ test_pass
 test_case "session overview lists events and their commands"
 run_mcpc "$SESSION"
 assert_success
-assert_contains "$STDOUT" "* events (extension)"
+assert_contains "$STDOUT" "* Events (extension)"
 assert_contains "$STDOUT" "mcpc $SESSION events-poll"
 assert_contains "$STDOUT" "mcpc $SESSION events-stream"
 test_pass

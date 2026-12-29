@@ -1061,7 +1061,7 @@ client and server capabilities. Where `mcpc` stands on the
 | [Tasks](https://modelcontextprotocol.io/extensions/tasks/overview)                                             | ✅ `tools-call --task/--detach`, `tasks-get`, `tasks-result`, `tasks-cancel`, `tasks-list` on MCP 2026-07-28 servers ([details](#async-tasks)) |
 | [Events](https://github.com/modelcontextprotocol/ext-events)                                                   | ✅ `events-list`, `events-get`, `events-poll`, `events-stream`, `events-subscribe`, `events-unsubscribe` on MCP 2026-07-28 servers ([details](#events)) |
 
-The two auth extensions, tasks and events are the ones a client declares: `mcpc` declares all four
+The two auth extensions, Tasks and Events are the ones a client declares: `mcpc` declares all four
 to every server it connects to, so a server can tell what this client can do before any token is
 issued, and can answer a tool call with a task handle. Skills is declared by servers only — a
 client issues `skills/list` and `skills/get` once it sees that declaration. `mcpc @session` lists
@@ -1489,8 +1489,8 @@ Tasks exist in two forms, and `mcpc` speaks both behind the same commands:
 - On MCP `2025-11-25` servers tasks are part of the core protocol. The server advertises the
   `tasks` capability, `tools-list` and `tools-get` flag per-tool support as `[task:optional]`,
   `[task:required]` or `[task:forbidden]`, and the client asks for a task with `--task`.
-- On MCP `2026-07-28` servers tasks are the [`io.modelcontextprotocol/tasks`](https://modelcontextprotocol.io/extensions/tasks/overview)
-  extension, which `mcpc` declares on every request. Task creation is the **server's** call:
+- On MCP `2026-07-28` servers tasks are the [Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview)
+  (`io.modelcontextprotocol/tasks`), which `mcpc` declares on every request. Task creation is the **server's** call:
   a server that declares the extension may answer any `tools-call` with a task, which `mcpc`
   then polls (at the interval the server asks for) until the result is in — with or without
   `--task`. Conversely, a `--detach` call the server chooses to run synchronously prints the
@@ -1760,7 +1760,7 @@ See [CONTRIBUTING](./CONTRIBUTING.md) for development setup, architecture overvi
 | [domdomegg/call-mcp](https://github.com/domdomegg/call-mcp)                                                         | 2025-11-25  | ✅     | TS     |     5 |      58 |       3 | ✅    | —         | —       | —     | —      | ✅        | —        | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
 | [ConsulTent/mcpcli](https://github.com/ConsulTent/mcpcli)                                                           | 2026-07-28  | ✅     | Go     |     0 |     152 |       3 | ✅    | ✅        | ✅      | —     | —      | —         | —        | ✅    | ✅           | —               | ✅    | ✅   | —           | —    | —   |
 
-**Legend:** ✅ = supported, ⚠️ = stale (no commits in 3+ months), **MCP version** = latest [MCP protocol version](https://modelcontextprotocol.io/specification/latest/basic/index#protocol-version) the client supports, per its pinned SDK/own implementation, **Commits** = total commits, **Contrib** = contributors, **Tasks** = [async tasks](https://modelcontextprotocol.io/specification/latest/basic/utilities/tasks), **Skills** = [skills extension](https://modelcontextprotocol.io/extensions/skills/overview), **Client creds** = [OAuth client credentials](https://modelcontextprotocol.io/extensions/auth/oauth-client-credentials) extension (machine-to-machine login, no browser), **Enterprise auth** = [enterprise-managed authorization](https://modelcontextprotocol.io/extensions/auth/enterprise-managed-authorization) extension (ID-JAG issued by a corporate IdP), **x402** = [x402 payment protocol](https://www.x402.org/) support, **LLM** = requires/uses an LLM.
+**Legend:** ✅ = supported, ⚠️ = stale (no commits in 3+ months), **MCP version** = latest [MCP protocol version](https://modelcontextprotocol.io/specification/latest/basic/index#protocol-version) the client supports, per its pinned SDK/own implementation, **Commits** = total commits, **Contrib** = contributors, **Tasks** = [async tasks](https://modelcontextprotocol.io/specification/latest/basic/utilities/tasks), **Skills** = [Skills extension](https://modelcontextprotocol.io/extensions/skills/overview), **Client creds** = [OAuth client credentials](https://modelcontextprotocol.io/extensions/auth/oauth-client-credentials) extension (machine-to-machine login, no browser), **Enterprise auth** = [enterprise-managed authorization](https://modelcontextprotocol.io/extensions/auth/enterprise-managed-authorization) extension (ID-JAG issued by a corporate IdP), **x402** = [x402 payment protocol](https://www.x402.org/) support, **LLM** = requires/uses an LLM.
 
 **Notes:**
 

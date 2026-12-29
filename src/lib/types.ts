@@ -490,7 +490,7 @@ export interface X402WalletCredentials {
  */
 export type TaskStatus = Task['status'];
 
-/** The JSON-RPC error a `failed` task carries (2026-07-28 tasks extension). */
+/** The JSON-RPC error a `failed` task carries (2026-07-28 Tasks extension). */
 export interface TaskError {
   code: number;
   message: string;
