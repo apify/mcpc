@@ -1073,7 +1073,6 @@ Options:
 Notes:
   Events need a 2026-07-28 connection and a server that declares the Events
   extension (shown by: mcpc @<session>).
-  For types labeled `[webhook]`, see: mcpc @<session> events-subscribe --help
 
 JSON output (--json):
   Array of `EventType` objects, as the server sent them:

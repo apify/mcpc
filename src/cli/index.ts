@@ -1504,7 +1504,6 @@ ${jsonHelp(
 ${chalk.bold('Notes:')}
   Events need a 2026-07-28 connection and a server that declares the Events
   extension (shown by: mcpc ${session}).
-  For types labeled \`[webhook]\`, see: mcpc ${session} events-subscribe --help
 ${jsonHelp(
   'Array of `EventType` objects, as the server sent them',
   '`[{ name, description?, delivery: [...], inputSchema, payloadSchema }, ...]`',
