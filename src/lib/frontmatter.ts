@@ -1,7 +1,7 @@
 /**
  * YAML frontmatter parsing for `SKILL.md` files.
  *
- * The Skills extension requires a host to parse a fetched `SKILL.md`'s frontmatter and
+ * The skills extension requires a host to parse a fetched `SKILL.md`'s frontmatter and
  * compare it field-by-field against the `frontmatter` the server published in the skill's
  * entry — what the user sees described must be what the model receives. That check needs
  * a parser, and mcpc carries no YAML dependency (one more package on every install, for

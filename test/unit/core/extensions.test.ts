@@ -79,8 +79,8 @@ describe('MCP extension registry', () => {
     expect(findMcpExtension('com.example/not-an-extension')).toBeUndefined();
   });
 
-  it('declares the two auth extensions and Tasks, with no settings', () => {
-    // A server may only hand a task to a client that declared the Tasks extension on
+  it('declares the two auth extensions and tasks, with no settings', () => {
+    // A server may only hand a task to a client that declared the tasks extension on
     // that request, so the declaration has to ride along everywhere.
     expect(clientExtensionDeclarations()).toEqual({
       [CLIENT_CREDENTIALS_EXTENSION_KEY]: {},

@@ -27,7 +27,6 @@ import {
 } from '../output.js';
 import { getWallet, saveWallet, removeWallet } from '../../lib/wallets.js';
 import { ClientError, isMcpError } from '../../lib/errors.js';
-import { timeHelp } from '../help-text.js';
 import { getJsonFromEnv, parseDurationOption } from '../parser.js';
 import type { OutputMode } from '../../lib/types.js';
 import { signPayment, parsePaymentRequired } from '../../lib/x402/signer.js';
@@ -481,7 +480,7 @@ ${jsonHelp('`{ address, createdAt, balances: { eth, usdc } | null }` (null if no
 Signs the given base64-encoded PAYMENT-REQUIRED header offline using the configured
 wallet and prints the resulting PAYMENT-SIGNATURE header (plus an MCP config snippet)
 to stdout. Useful for pre-signing payments or integrating with other MCP clients.
-${timeHelp()}${jsonHelp('`{ paymentSignature, from, to, amount, amountAtomicUnits, network, expiresAt }`')}`
+${jsonHelp('`{ paymentSignature, from, to, amount, amountAtomicUnits, network, expiresAt }`')}`
     )
     .action(
       async (

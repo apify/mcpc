@@ -1,5 +1,5 @@
 /**
- * Unit tests for the Tasks extension result validators (src/core/tasks-schema.ts).
+ * Unit tests for the tasks-extension result validators (src/core/tasks-schema.ts).
  */
 
 import {

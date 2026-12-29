@@ -369,7 +369,7 @@ The current revision is 2026-07-28. The draft changes one thing relevant here: C
 | Treat tool definitions as untrusted; prefer clients that pin definitions and re-prompt on change | No | No pinning or change notice; printed verbatim (M17); hints interpolate tool and argument names (M9). |
 | Pin versions; `latest` lets a compromised release in | No | The skill recommends `npx -y @apify/mcpc@latest` (M22). |
 | Pass secrets per server; keep long-lived secrets out of plaintext config | Mostly | Stdio children get an allowlisted environment and per-session env from the keychain. URL secrets leak (M8). |
-| Skills: treat content as untrusted, bind reads to the manifest, verify size and digest ([Skills extension](https://modelcontextprotocol.io/extensions/skills/overview)) | Yes | Bytes printed equal bytes hashed in every mode. Gaps in L7. |
+| Skills: treat content as untrusted, bind reads to the manifest, verify size and digest ([skills extension](https://modelcontextprotocol.io/extensions/skills/overview)) | Yes | Bytes printed equal bytes hashed in every mode. Gaps in L7. |
 
 ## Verified sound
 

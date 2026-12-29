@@ -150,7 +150,7 @@ export async function getResource(
 /**
  * List the direct children of a directory resource (`resources/directory/read`).
  *
- * Defined by the Skills extension for the case a skill's instructions point at a
+ * Defined by the skills extension for the case a skill's instructions point at a
  * directory ("pick a template from `templates/`") rather than a file. It is a live view
  * of the server's tree, which may be ahead of or behind a skill's published manifest —
  * for a skill that has one, the manifest is what `skills-get` verifies reads against.

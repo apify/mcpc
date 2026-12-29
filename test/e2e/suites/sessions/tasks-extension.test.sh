@@ -37,7 +37,7 @@ wait_for_task_status() {
   return 1
 }
 
-test_case "setup: connect to a server declaring the Tasks extension"
+test_case "setup: connect to a server declaring the tasks extension"
 run_mcpc connect "$TEST_SERVER_URL" "$SESSION" --header "X-Test: true"
 assert_success
 _SESSIONS_CREATED+=("$SESSION")
@@ -45,10 +45,10 @@ test_pass
 
 # ── Discovery ────────────────────────────────────────────────
 
-test_case "session overview lists the Tasks extension and offers the task commands"
+test_case "session overview lists the tasks extension and offers the task commands"
 run_mcpc "$SESSION"
 assert_success
-assert_contains "$STDOUT" "Tasks (extension)"
+assert_contains "$STDOUT" "tasks (extension)"
 assert_contains "$STDOUT" "mcpc $SESSION tasks-list"
 assert_contains "$STDOUT" "mcpc $SESSION tasks-result <taskId>"
 test_pass

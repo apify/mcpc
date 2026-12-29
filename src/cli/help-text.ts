@@ -23,7 +23,7 @@ export const SCHEMA_BASE = 'https://modelcontextprotocol.io/specification/2026-0
 export const LEGACY_SCHEMA_BASE = 'https://modelcontextprotocol.io/specification/2025-11-25/schema';
 
 /**
- * The Tasks extension's spec page (MCP 2026-07-28). Its `Task` shape — `ttlMs`,
+ * The tasks extension's spec page (MCP 2026-07-28). Its `Task` shape — `ttlMs`,
  * `pollIntervalMs`, and the inlined `result`/`error`/`inputRequests` — is defined there
  * rather than in the core schema, so the task commands link here next to the legacy page.
  */
@@ -87,18 +87,6 @@ export function serverDetailsJsonHelp(returns: 'object' | 'array'): string {
  */
 export function outputHelp(text: string | string[]): string {
   return `\n${chalk.bold('Output:')}\n  ${[text].flat().join('\n  ')}\n`;
-}
-
-/**
- * Titled section on the values of `<time>` options, for every command that has one. Must
- * match `parseDurationOption()`.
- */
-export function timeHelp(note?: string): string {
-  return `
-${chalk.bold('Time values:')}
-  <time> is a number of seconds (90), or a number with a unit: s, m, h, d or w (30s,
-  1.5h, 7d). It must be more than zero.${note ? ` ${note}` : ''}
-`;
 }
 
 /**

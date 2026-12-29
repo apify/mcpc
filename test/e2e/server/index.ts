@@ -179,7 +179,7 @@ function createMcpServer(): Server {
   if (!NO_COMPLETIONS) {
     capabilities.completions = {};
   }
-  // Declare the Skills extension, as an out-of-era server might. Its methods are
+  // Declare the skills extension, as an out-of-era server might. Its methods are
   // not served here (see the header) — the client is expected to refuse them on a
   // 2025-era connection rather than try.
   if (WITH_SKILLS && !NO_RESOURCES) {

@@ -1,5 +1,5 @@
 /**
- * Unit tests for the SDK response shim that carries the 2026-07-28 Tasks extension
+ * Unit tests for the SDK response shim that carries the 2026-07-28 tasks extension
  * (src/core/tasks-result-shim.ts).
  *
  * The shim exists because SDK 2.3.0 rejects `resultType: "task"` before any result schema

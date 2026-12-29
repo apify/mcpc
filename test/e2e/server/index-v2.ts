@@ -21,7 +21,7 @@
  *   NO_TASKS    - withhold the io.modelcontextprotocol/tasks extension, so
  *                 --task/--detach must refuse and slow-task runs synchronously
  *
- * Tasks: this server declares the 2026-07-28 Tasks extension and answers a
+ * Tasks: this server declares the 2026-07-28 tasks extension and answers a
  * `slow-task` call from a declaring client with a task handle
  * (`resultType: "task"`), then serves `tasks/get`, `tasks/cancel` and
  * `tasks/update` for it — the server-directed model of the extension, where
@@ -80,7 +80,7 @@ const EXPECTED_BEARER_TOKEN = process.env.EXPECTED_BEARER_TOKEN || '';
 const NO_TOOLS = process.env.NO_TOOLS === 'true';
 const NO_RESOURCES = process.env.NO_RESOURCES === 'true';
 const NO_PROMPTS = process.env.NO_PROMPTS === 'true';
-// Withhold the Tasks extension, so `--task`/`--detach` must refuse
+// Withhold the tasks extension, so `--task`/`--detach` must refuse
 const NO_TASKS = process.env.NO_TASKS === 'true';
 const NO_COMPLETIONS = process.env.NO_COMPLETIONS === 'true';
 const WITH_SKILLS = process.env.WITH_SKILLS === 'true';
@@ -252,7 +252,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Answer a `slow-task` call from a client that declares the Tasks extension with a task
+ * Answer a `slow-task` call from a client that declares the tasks extension with a task
  * handle, or return `undefined` to let the SDK handler take the request.
  *
  * This is the one piece of the extension served outside the SDK: a `tools/call` handler
@@ -345,14 +345,14 @@ function createTestServer(ctx?: McpRequestContext): McpServer {
   if (!NO_COMPLETIONS) {
     capabilities.completions = {};
   }
-  // Declare the Skills extension, with directory reads, when skills are served.
+  // Declare the skills extension, with directory reads, when skills are served.
   // Skills are modern-era only: the extension is specified against 2026-07-28 and
   // later, so index.ts (2025-11-25) serves none.
   if (WITH_SKILLS && !NO_RESOURCES) {
     capabilities.extensions = { 'io.modelcontextprotocol/skills': { directoryRead: true } };
   }
 
-  // Declare the Tasks extension (served by the HTTP-level tasks layer, see above) unless
+  // Declare the tasks extension (served by the HTTP-level tasks layer, see above) unless
   // a suite asked for a server without task support.
   if (!NO_TOOLS && !NO_TASKS) {
     capabilities.extensions = {

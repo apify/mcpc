@@ -20,7 +20,7 @@ start_test_server WITH_SKILLS=true
 
 SESSION=$(session_name "skills")
 
-test_case "setup: connect to server with the Skills extension"
+test_case "setup: connect to server with the skills extension"
 run_mcpc connect "$TEST_SERVER_URL" "$SESSION" --header "X-Test: true"
 assert_success
 _SESSIONS_CREATED+=("$SESSION")
@@ -33,7 +33,7 @@ test_pass
 test_case "session overview lists skills, with directory reads, under capabilities"
 run_mcpc "$SESSION"
 assert_success
-assert_contains "$STDOUT" "Skills (with directory reads)"
+assert_contains "$STDOUT" "skills (with directory reads)"
 test_pass
 
 test_case "session overview lists the skills commands"
@@ -406,7 +406,7 @@ stop_test_server
 # =============================================================================
 
 TEST_SERVER_PORT=0
-# WITH_SKILLS is false by default, so this server declares no Skills extension
+# WITH_SKILLS is false by default, so this server declares no skills extension
 start_test_server
 
 SESSION_NO=$(session_name "skills-no")
@@ -424,7 +424,7 @@ assert_not_contains "$STDOUT" "skills-list"
 assert_not_contains "$STDOUT" "resources-directory-read"
 test_pass
 
-test_case "skills-list says the server declares no Skills extension"
+test_case "skills-list says the server declares no skills extension"
 run_mcpc "$SESSION_NO" skills-list
 assert_failure
 assert_contains "$STDERR" "io.modelcontextprotocol/skills"

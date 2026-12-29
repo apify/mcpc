@@ -1,5 +1,5 @@
 /**
- * Result validators for the Tasks extension (`io.modelcontextprotocol/tasks`, MCP
+ * Result validators for the tasks extension (`io.modelcontextprotocol/tasks`, MCP
  * 2026-07-28).
  *
  * The SDK's task vocabulary is the 2025-11-25 core shape (`ttl`, `pollInterval`, a result

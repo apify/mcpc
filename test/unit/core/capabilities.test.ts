@@ -21,11 +21,11 @@ describe('buildClientCapabilities', () => {
     expect(caps.roots).toBeUndefined();
   });
 
-  it('declares the auth and Tasks extensions mcpc implements, on every connection', () => {
+  it('declares the auth and tasks extensions mcpc implements, on every connection', () => {
     // The map reports what this client can do, not what the connection happens to be
     // doing: a server can only offer an extension to a client it knows supports it, and
     // a 2026-07-28 server may only answer tools/call with a task when the request
-    // declared the Tasks extension.
+    // declared the tasks extension.
     const caps = buildClientCapabilities() as { extensions?: Record<string, unknown> };
     expect(caps.extensions).toEqual({
       [CLIENT_CREDENTIALS_EXTENSION_KEY]: {},

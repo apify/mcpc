@@ -59,7 +59,7 @@ test_pass
 
 if [[ "$E2E_SERVER_PROTOCOL" == "modern" ]]; then
   for cmd in "tasks-list" "tasks-get some-id" "tasks-result some-id" "tasks-cancel some-id"; do
-    test_case "$cmd reports that the server does not declare the Tasks extension"
+    test_case "$cmd reports that the server does not declare the tasks extension"
     # shellcheck disable=SC2086
     run_mcpc "$SESSION" $cmd
     assert_failure
@@ -80,7 +80,7 @@ if [[ "$E2E_SERVER_PROTOCOL" == "modern" ]]; then
   run_mcpc "$SESSION"
   assert_success
   assert_not_contains "$STDOUT" "tasks-list"
-  assert_not_contains "$STDOUT" "Tasks (extension)"
+  assert_not_contains "$STDOUT" "tasks (extension)"
   test_pass
 fi
 

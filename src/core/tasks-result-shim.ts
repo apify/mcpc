@@ -1,6 +1,6 @@
 /**
  * Lets the official SDK v2 client (`@modelcontextprotocol/client` 2.6.0) carry the one
- * piece of the Tasks extension (`io.modelcontextprotocol/tasks`, MCP 2026-07-28) it does
+ * piece of the tasks extension (`io.modelcontextprotocol/tasks`, MCP 2026-07-28) it does
  * not decode by default: a `tools/call` answered with a task instead of a tool result.
  *
  * SDK 2.6.0 does the rest itself. `tasks/get` and `tasks/cancel` pass its outbound era
@@ -19,7 +19,7 @@
  * recognizes the placeholder by object identity, so a server cannot forge one by sending
  * that `_meta` key itself.
  *
- * Since 2.6.0 the SDK ships its own Tasks extension (`client/ext/tasks`), marked
+ * Since 2.6.0 the SDK ships its own tasks extension (`client/ext/tasks`), marked
  * experimental ("may change in a minor release"). Remove this module when mcpc adopts it;
  * `McpClient` is its only consumer.
  */
