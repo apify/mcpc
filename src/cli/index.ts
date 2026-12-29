@@ -1503,8 +1503,10 @@ ${jsonHelp(
       `
 ${chalk.bold('Notes:')}
   Events need a 2026-07-28 connection and a server that declares the events
-  extension (shown by: mcpc ${session}). The server can send the types marked [webhook]
-  to a webhook of yours, see: mcpc ${session} events-subscribe --help
+  extension (shown by: mcpc ${session}).
+  The list shows \`[webhook]\` after each type that the server can also send to a webhook
+  of yours, \`[webhook only]\` if there is no other way to get it.
+  See: mcpc ${session} events-subscribe --help
 ${jsonHelp(
   'Array of `EventType` objects, as the server sent them',
   '`[{ name, description?, delivery: [...], inputSchema, payloadSchema }, ...]`',
@@ -1631,8 +1633,8 @@ ${chalk.bold('Webhook:')}
   \`{ "challenge": "..." }\`. To make a secret, run: echo "whsec_$(openssl rand -base64 32)"
 
 ${chalk.bold('Notes:')}
-  Works with the event types marked [webhook] in events-list. Servers offer webhooks
-  only to clients that authenticate.
+  Works with the event types that events-list shows with a \`[webhook]\` or
+  \`[webhook only]\` label. Servers offer webhooks only to clients that authenticate.
   The server decides when the subscription expires (\`refreshBefore\`), --ttl is only a
   suggestion. Run the same command again before that to renew it, with --cursor set to
   the last cursor the webhook received to get what was missed if it did expire. mcpc
