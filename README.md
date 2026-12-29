@@ -1315,8 +1315,8 @@ mcpc --json @ci events-poll build.finished --cursor "$cursor"
 `events-stream` and `events-poll` work the same whether the server delivers the events by polling or by a
 push stream, so there is nothing to look up first.
 
-- **`events-poll`** returns `{ events, cursor }`. Without `--cursor` it only marks the current point: no
-  events, just the cursor for the next call.
+- **`events-poll`** returns `{ events, cursor }`. Pass the cursor to the next call to get the events that
+  came in between. Without `--cursor` it starts from now: no past events, only the cursor for the next call.
 - **`events-stream`** prints one event per line, and nothing else, to stdout. To continue later, pass the
   `cursor` of the last event to `--cursor`.
 - **`--max-age <time>`** skips events after the cursor that are older than this, for example

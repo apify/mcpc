@@ -1107,7 +1107,7 @@ Usage: mcpc @<session> events-poll [options] <name> [args...]
 Get the events since a cursor, then exit.
 
 Options:
-  --cursor <cursor>  Continue after this point (see below)
+  --cursor <cursor>  Get events after this point (see below)
   --max-age <time>   With --cursor, skip events older than e.g. 90 or 5m
   --wait             Wait until at least one event arrives
   --timeout <time>   How long to --wait, e.g. 90 or 5m (default: 60)
@@ -1120,9 +1120,13 @@ Arguments:
   `mcpc @<session> events-get <name>` shows what an event type accepts. Unlike in
   tools-call, arguments are never read from stdin.
 
+Cursor:
+  A cursor marks a point in time on the server. Each call prints one: pass it to the
+  next call with --cursor to get the events that came in between.
+  If you skip --cursor, the command starts from now. It returns no past events, only the
+  cursor for your next call. Add --wait to also wait for the first new event.
+
 Notes:
-  Without --cursor, there are no events yet, only a cursor that marks the current
-  point. Pass the cursor of each answer to the next call to get every event once.
   With --wait, the command ends with no events once --timeout runs out. That is not an
   error.
   A null cursor means that the server keeps no past events of this type, so events
