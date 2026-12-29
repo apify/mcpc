@@ -229,7 +229,8 @@ export function formatHuman(data: unknown, options?: FormatOptions): string {
       if ('uri' in first) {
         return formatResources(data as Resource[]);
       }
-      if ('name' in first && 'arguments' in first) {
+      // Prompts come last: `arguments` is optional, so only `name` identifies them
+      if ('name' in first) {
         return formatPrompts(data as Prompt[]);
       }
     }
