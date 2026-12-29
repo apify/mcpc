@@ -47,9 +47,10 @@ newly added scenarios.
 | `tools_call` | `tools-list`/`tools-get`/`tools-call` argument-parsing paths; `--task` is refused when the server has no `tasks` capability |
 | `auth/client-credentials-basic` | `login --grant client-credentials` with `client_secret_basic`, incl. RFC 9728 discovery of an authorization server on another origin |
 | `auth/client-credentials-jwt` | The same via `private_key_jwt` (`--client-key`), signed with ES256 |
-| `auth/metadata-default`, `auth/metadata-var1`, `auth/metadata-var2` | Interactive `login` (authorization code + PKCE): discovery of protected-resource and authorization-server metadata at the default and path-based locations |
-| `auth/scope-from-scopes-supported`, `auth/scope-omitted-when-undefined` | Which `scope` the authorization request carries |
+| `auth/metadata-default`, `auth/metadata-var1`, `auth/metadata-var2`, `auth/metadata-var3` | Interactive `login` (authorization code + PKCE): discovery of protected-resource and authorization-server metadata at the default and path-based locations, and at the one named in the `WWW-Authenticate` challenge |
+| `auth/scope-from-www-authenticate`, `auth/scope-from-scopes-supported`, `auth/scope-omitted-when-undefined` | Which `scope` the authorization request carries |
 | `auth/token-endpoint-auth-basic`, `-post`, `-none` | The token-endpoint client authentication method the server registered |
+| `auth/basic-cimd` | `login --client-metadata-url`: the URL is the client ID when the server supports Client ID Metadata Documents |
 | `auth/pre-registration` | `login --client-id --client-secret` against a server without dynamic registration |
 | `auth/2025-03-26-oauth-endpoint-fallback` | Default endpoints when a 2025-03-26 server publishes no metadata |
 | `auth/resource-mismatch` | `login` refuses when the protected resource metadata names another server |
@@ -73,11 +74,8 @@ each is a gap in mcpc, not in the adapter:
 
 | Scenario | What happens |
 | --- | --- |
-| `auth/metadata-var3` | Discovery misses the authorization server metadata, so registration goes to `/register` on the wrong origin (404) |
 | `auth/2025-03-26-oauth-metadata-backcompat` | Login stops on an issuer mismatch (`/` expected, `/oauth` advertised) |
-| `auth/scope-from-www-authenticate` | `login` does not request the scope named in the server's `WWW-Authenticate` challenge |
 | `auth/scope-step-up`, `auth/scope-retry-limit` | A 403 `insufficient_scope` is reported, never followed by a second authorization (mcpc only authorizes in `login`) |
-| `auth/basic-cimd` | All checks pass, with one warning: the URL-based client ID is not used although the server advertises CIMD support |
 
 `auth/cross-app-access-complete-flow` (SEP-990) has not been tried with the
 stand-in browser yet.

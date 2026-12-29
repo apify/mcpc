@@ -8,10 +8,12 @@ import {
   assertHttpAuthorizationUrl,
   explainOAuthRegistrationFailure,
   extractCodeFromUrl,
+  fetchLoginChallenge,
   startCallbackServer,
   getBrowserOpenCommand,
 } from '../../../../src/lib/auth/oauth-flow.js';
 import { AuthError } from '../../../../src/lib/errors.js';
+import * as proxyModule from '../../../../src/lib/proxy.js';
 
 describe('explainOAuthRegistrationFailure', () => {
   const serverUrl = 'https://mcp.figma.com/mcp';
@@ -419,5 +421,87 @@ describe('extractCodeFromUrl verifies the state parameter (M1)', () => {
     expect(() =>
       extractCodeFromUrl('http://127.0.0.1:13316/callback?error=access_denied&state=s2', 's1')
     ).toThrow(/does not belong to this login/);
+  });
+});
+
+describe('fetchLoginChallenge', () => {
+  const serverUrl = 'https://mcp.example.com/mcp';
+  const metadataUrl = 'https://mcp.example.com/meta.json';
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function respond(status: number, wwwAuthenticate?: string) {
+    return vi.spyOn(proxyModule, 'proxyFetch').mockResolvedValue(
+      new Response('{}', {
+        status,
+        headers: wwwAuthenticate ? { 'WWW-Authenticate': wwwAuthenticate } : {},
+      })
+    );
+  }
+
+  /** A 401 that names `metadataUrl`, where `fetchMetadata` answers. */
+  function respondWithMetadata(fetchMetadata: () => Promise<Response>) {
+    return vi.spyOn(proxyModule, 'proxyFetch').mockImplementation((url) =>
+      String(url) === metadataUrl
+        ? fetchMetadata()
+        : Promise.resolve(
+            new Response('{}', {
+              status: 401,
+              headers: {
+                'WWW-Authenticate': `Bearer resource_metadata="${metadataUrl}", scope="read write"`,
+              },
+            })
+          )
+    );
+  }
+
+  it('returns the metadata URL and the scopes of the 401 response', async () => {
+    respondWithMetadata(() => Promise.resolve(Response.json({ resource: serverUrl })));
+
+    await expect(fetchLoginChallenge(serverUrl)).resolves.toEqual({
+      resourceMetadataUrl: new URL(metadataUrl),
+      scope: 'read write',
+    });
+  });
+
+  it.each([
+    ['is missing', () => Promise.resolve(new Response('Not found', { status: 404 }))],
+    ['fails', () => Promise.resolve(new Response('Bad gateway', { status: 502 }))],
+    ['is not metadata', () => Promise.resolve(new Response('<html></html>'))],
+    ['cannot be reached', () => Promise.reject(new TypeError('fetch failed'))],
+  ])('keeps only the scopes when the metadata URL %s', async (_name, fetchMetadata) => {
+    respondWithMetadata(fetchMetadata);
+
+    await expect(fetchLoginChallenge(serverUrl)).resolves.toEqual({ scope: 'read write' });
+  });
+
+  it('sends a request that opens no session and carries no token', async () => {
+    const fetchSpy = respond(401);
+
+    await fetchLoginChallenge(serverUrl);
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchSpy.mock.calls[0]!;
+    expect(url).toBe(serverUrl);
+    expect(new Headers(init?.headers).has('Authorization')).toBe(false);
+    expect(JSON.parse(init?.body as string)).toMatchObject({ method: 'tools/list' });
+  });
+
+  it.each([
+    ['a 401 without a challenge', 401, undefined],
+    ['a challenge without parameters', 401, 'Bearer'],
+    ['a server that needs no login', 200, 'Bearer scope="read"'],
+  ])('returns nothing for %s', async (_name, status, header) => {
+    respond(status, header);
+
+    await expect(fetchLoginChallenge(serverUrl)).resolves.toEqual({});
+  });
+
+  it('returns nothing when the server cannot be reached', async () => {
+    vi.spyOn(proxyModule, 'proxyFetch').mockRejectedValue(new TypeError('fetch failed'));
+
+    await expect(fetchLoginChallenge(serverUrl)).resolves.toEqual({});
   });
 });

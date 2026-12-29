@@ -233,6 +233,23 @@ assert_success
 assert_contains "$STDOUT" "still-works"
 test_pass
 
+test_case "login requests the scopes the server asks for, unless --scope is given"
+authorize_scope() {
+  oauth_log | jq -r '[.[] | select(.endpoint == "authorize")][-1].params.scope // empty'
+}
+login --profile scoped
+assert_success
+assert_eq "$(authorize_scope)" "read write" "without a challenge, scopes_supported applies"
+oauth_config "challengeScope=read"
+login --profile scoped
+assert_success
+assert_eq "$(authorize_scope)" "read"
+login --profile scoped --scope write
+assert_success
+assert_eq "$(authorize_scope)" "write"
+oauth_config "challengeScope="
+test_pass
+
 # A profile written by mcpc 0.6 or earlier does not say which authorization server issued
 # its tokens. Asking the MCP server at refresh time would let it name its own token
 # endpoint and collect the refresh token, so such a profile is not refreshed at all.

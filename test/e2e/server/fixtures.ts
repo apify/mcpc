@@ -849,6 +849,8 @@ interface AuthCodeState {
   log: Array<{ endpoint: string; params: Record<string, string> }>;
   accessTokenTtlSecs: number;
   authorizeMode: 'approve' | 'deny';
+  /** `scope` of the 401 challenge; empty leaves it out */
+  challengeScope: string;
 }
 
 const authCodeState: AuthCodeState = {
@@ -859,6 +861,7 @@ const authCodeState: AuthCodeState = {
   log: [],
   accessTokenTtlSecs: 3600,
   authorizeMode: 'approve',
+  challengeScope: '',
 };
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
@@ -1058,12 +1061,14 @@ async function handleAuthCodeEndpoints(
     if (mode === 'approve' || mode === 'deny') {
       state.authorizeMode = mode;
     }
+    state.challengeScope = url.searchParams.get('challengeScope') ?? state.challengeScope;
     if (url.searchParams.has('clearLog')) {
       state.log.length = 0;
     }
     sendJson(res, 200, {
       accessTokenTtlSecs: state.accessTokenTtlSecs,
       authorize: state.authorizeMode,
+      challengeScope: state.challengeScope,
     });
     return true;
   }
@@ -1080,6 +1085,7 @@ async function handleAuthCodeEndpoints(
       'Content-Type': 'application/json',
       'WWW-Authenticate':
         `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"` +
+        (state.challengeScope ? `, scope="${state.challengeScope}"` : '') +
         (token ? ', error="invalid_token"' : ''),
     });
     res.end(JSON.stringify({ error: token ? 'invalid_token' : 'Unauthorized' }));

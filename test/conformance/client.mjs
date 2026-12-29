@@ -282,6 +282,8 @@ async function main() {
         case 'auth/metadata-default':
         case 'auth/metadata-var1':
         case 'auth/metadata-var2':
+        case 'auth/metadata-var3':
+        case 'auth/scope-from-www-authenticate':
         case 'auth/scope-from-scopes-supported':
         case 'auth/scope-omitted-when-undefined':
         case 'auth/token-endpoint-auth-basic':
@@ -291,6 +293,14 @@ async function main() {
         case 'auth/offline-access-scope':
         case 'auth/offline-access-not-supported':
             await runBrowserLogin();
+            return;
+
+        case 'auth/basic-cimd':
+            // The scenario expects its own client metadata document as the client ID
+            await runBrowserLogin([
+                '--client-metadata-url',
+                'https://conformance-test.local/client-metadata.json',
+            ]);
             return;
 
         case 'auth/pre-registration':
