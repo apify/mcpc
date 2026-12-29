@@ -1115,8 +1115,8 @@ Arguments:
   key:=value pairs    mcpc @<session> events-poll build.finished branch:=main
   Inline JSON         mcpc @<session> events-poll build.finished '{"branch":"main"}'
 
-  `mcpc @<session> events-get <name>` shows what an event type accepts. Unlike in
-  tools-call, arguments are never read from stdin.
+  `mcpc @<session> events-get <name>` shows what an event type accepts.
+  Arguments are not read from stdin, so that the command can run in the background.
 
 Cursor:
   A cursor marks a point in time on the server. Each call prints one: pass it to the
@@ -1159,8 +1159,8 @@ Arguments:
   key:=value pairs    mcpc @<session> events-stream build.finished branch:=main
   Inline JSON         mcpc @<session> events-stream build.finished '{"branch":"main"}'
 
-  `mcpc @<session> events-get <name>` shows what an event type accepts. Unlike in
-  tools-call, arguments are never read from stdin.
+  `mcpc @<session> events-get <name>` shows what an event type accepts.
+  Arguments are not read from stdin, so that the command can run in the background.
 
 Notes:
   Ctrl+C and --timeout both end the command with exit code 0. It is an error when the
@@ -1197,8 +1197,8 @@ Arguments:
   key:=value pairs    mcpc @<session> events-subscribe build.finished https://example.com/hook branch:=main
   Inline JSON         mcpc @<session> events-subscribe build.finished https://example.com/hook '{"branch":"main"}'
 
-  `mcpc @<session> events-get <name>` shows what an event type accepts. Unlike in
-  tools-call, arguments are never read from stdin.
+  `mcpc @<session> events-get <name>` shows what an event type accepts.
+  Arguments are not read from stdin, so that the command can run in the background.
 
 Webhook:
   <url> is a receiver of your own that the server can reach. mcpc only registers it.
@@ -1241,8 +1241,8 @@ Arguments:
   key:=value pairs    mcpc @<session> events-unsubscribe build.finished https://example.com/hook branch:=main
   Inline JSON         mcpc @<session> events-unsubscribe build.finished https://example.com/hook '{"branch":"main"}'
 
-  `mcpc @<session> events-get <name>` shows what an event type accepts. Unlike in
-  tools-call, arguments are never read from stdin.
+  `mcpc @<session> events-get <name>` shows what an event type accepts.
+  Arguments are not read from stdin, so that the command can run in the background.
 
 Notes:
   Give the same name, URL and arguments as in events-subscribe. The subscriptions of

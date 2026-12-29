@@ -1537,8 +1537,8 @@ ${chalk.bold('Arguments:')}
   key:=value pairs    mcpc ${session} ${command} ${words} branch:=main
   Inline JSON         mcpc ${session} ${command} ${words} '{"branch":"main"}'
 
-  \`mcpc ${session} events-get <name>\` shows what an event type accepts. Unlike in
-  tools-call, arguments are never read from stdin.
+  \`mcpc ${session} events-get <name>\` shows what an event type accepts.
+  Arguments are not read from stdin, so that the command can run in the background.
 `;
   };
 
