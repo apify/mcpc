@@ -1238,7 +1238,7 @@ ${chalk.bold('Async tasks (--task, --detach):')}
   --detach prints the task ID (the whole Task with --json) once the server
   has created the task.
   Both fail unless the server supports tasks (the tasks capability on MCP
-  2025-11-25, per-tool in tools-list; the tasks extension on 2026-07-28).
+  2025-11-25, per-tool in tools-list; the Tasks extension on 2026-07-28).
   A 2026-07-28 server decides per call: a plain call it turns into a task is
   waited for, and --detach prints the tool result if it ran synchronously.
 
@@ -1267,7 +1267,7 @@ ${toolsCallCombinedJsonHelp}`
       'after',
       `
 ${chalk.bold('Notes:')}
-  MCP 2025-11-25 servers list all their tasks. The 2026-07-28 tasks extension
+  MCP 2025-11-25 servers list all their tasks. The 2026-07-28 Tasks extension
   has no listing, so there this shows the tasks this session created.
 ${jsonHelp('`{ tasks: Task[] }`, each `Task` shaped', taskJsonShapes, taskSchemaUrls)}`
     )
@@ -1474,7 +1474,7 @@ ${jsonHelp(
       'after',
       `
 ${chalk.bold('Notes:')}
-  Part of the skills extension; needs \`"directoryRead": true\` in the server's
+  Part of the Skills extension; needs \`"directoryRead": true\` in the server's
   declaration. Lists one level: descend by re-running on a child directory
   (children with MIME type \`inode/directory\`). Directory URIs have no
   trailing slash.
@@ -1502,7 +1502,7 @@ ${jsonHelp(
       'after',
       `
 ${chalk.bold('Notes:')}
-  Events need a 2026-07-28 connection and a server that declares the events
+  Events need a 2026-07-28 connection and a server that declares the Events
   extension (shown by: mcpc ${session}).
   The list shows \`[webhook]\` after each type that the server can also send to a webhook
   of yours, \`[webhook only]\` if there is no other way to get it.

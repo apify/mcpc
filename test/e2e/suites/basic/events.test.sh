@@ -48,7 +48,7 @@ wait_for_lines() {
   done
 }
 
-test_case "setup: connect to server with the events extension"
+test_case "setup: connect to server with the Events extension"
 run_mcpc connect "$TEST_SERVER_URL" "$SESSION" --header "X-Test: true"
 assert_success
 _SESSIONS_CREATED+=("$SESSION")

@@ -753,7 +753,7 @@ Bridge logs location: `~/.mcpc/logs/bridge-<session>.log`
   - `completion-complete` (prompt argument and resource template variable suggestions)
   - `tasks-list`, `tasks-get`, `tasks-result`, `tasks-cancel`
   - `skills-list`, `skills-get` (skills extension: manifest-verified reads)
-  - `events-list`, `events-get`, `events-poll`, `events-stream`, `events-subscribe`, `events-unsubscribe` (events extension; webhooks are registered for the user's own receiver, mcpc never runs one)
+  - `events-list`, `events-get`, `events-poll`, `events-stream`, `events-subscribe`, `events-unsubscribe` (Events extension; webhooks are registered for the user's own receiver, mcpc never runs one)
   - Tasks extension (`io.modelcontextprotocol/tasks`, 2026-07-28): server-directed task creation on `tools-call`, `tasks/get` polling at the server's `pollIntervalMs`, cooperative `tasks/cancel`, the `Mcp-Name` routing header, and a per-session task record standing in for the missing `tasks/list`
   - `grep` (per-session and global), `logs` (with `--follow`)
   - `logging-set-level`

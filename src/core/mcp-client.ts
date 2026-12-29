@@ -430,7 +430,7 @@ export class McpClient implements IMcpClient {
    * client's response path, which would otherwise reject it (see tasks-result-shim.ts).
    */
   private readonly tasksShim = new CreatedTaskShim();
-  /** The events extension, run by the SDK (see events.ts). */
+  /** The Events extension, run by the SDK (see events.ts). */
   private readonly events = new EventsClient(() => this.getRequestOptions().timeout);
 
   constructor(clientInfo: Implementation, options: McpClientOptions = {}) {

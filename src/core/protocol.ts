@@ -190,7 +190,7 @@ export function eventsUnavailableMessage(protocolVersion?: string, sessionName?:
   );
 }
 
-/** Explain that the server never declared the events extension, so it publishes no events. */
+/** Explain that the server never declared the Events extension, so it publishes no events. */
 export function eventsNotDeclaredMessage(sessionName?: string): string {
   const session = sessionName ?? '@session';
   return (

@@ -1027,11 +1027,11 @@ Where `mcpc` stands on each part of the MCP specification:
 | 🔄 [**Sessions**](#sessions)                         | ✅ Supported (with automatic keepalive)                           |
 | 📖 [**Server instructions**](#server-instructions)   | ✅ Supported                                                      |
 | 🔧 [**Tools**](#tools)                               | ✅ Supported (incl. list changed notifications)                   |
-| ⏳ [**Async tasks**](#async-tasks)                   | ✅ Supported (2025-11-25 core tasks and the 2026-07-28 tasks extension) |
+| ⏳ [**Async tasks**](#async-tasks)                   | ✅ Supported (2025-11-25 core tasks and the 2026-07-28 Tasks extension) |
 | 💬 [**Prompts**](#prompts)                           | ✅ Supported (incl. list changed notifications)                   |
 | 📦 [**Resources**](#resources)                       | ✅ Supported (incl. subscriptions and list changed notifications) |
-| 🧠 [**Skills**](#skills)                             | ✅ Supported (skills extension, 2026-07-28 servers)              |
-| 📡 [**Events**](#events)                             | ✅ Supported (events extension, 2026-07-28 servers)              |
+| 🧠 [**Skills**](#skills)                             | ✅ Supported (Skills extension, 2026-07-28 servers)              |
+| 📡 [**Events**](#events)                             | ✅ Supported (Events extension, 2026-07-28 servers)              |
 | 📝 [**Logging**](#server-logs)                       | ⚠️ Deprecated (removed by MCP 2026-07-28)                         |
 | 🔔 [**Notifications**](#list-change-notifications)   | ✅ Supported                                                       |
 | 📄 [**Pagination**](#pagination)                     | ✅ Supported                                                       |
