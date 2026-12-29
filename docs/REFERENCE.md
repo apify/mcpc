@@ -1110,6 +1110,7 @@ Options:
   --cursor <cursor>  Continue after this point (see below)
   --max-age <time>   With --cursor, skip events older than e.g. 90 or 5m
   --wait             Wait until at least one event arrives
+  --timeout <time>   How long to --wait, e.g. 90 or 5m (default: 60)
   --json             Output in JSON format
 
 Arguments:
@@ -1122,8 +1123,8 @@ Arguments:
 Notes:
   Without --cursor, there are no events yet, only a cursor that marks the current
   point. Pass the cursor of each answer to the next call to get every event once.
-  With --wait, the command ends with no events once --timeout runs out (default: 60
-  seconds). That is not an error.
+  With --wait, the command ends with no events once --timeout runs out. That is not an
+  error.
   A null cursor means that the server keeps no past events of this type, so events
   between two polls are lost. Use events-stream to get them all.
 
@@ -1149,6 +1150,7 @@ Print events as they arrive, until stopped.
 Options:
   --cursor <cursor>  Start after this point instead of now
   --max-age <time>   With --cursor, skip events older than e.g. 90 or 5m
+  --timeout <time>   Stop after e.g. 90 or 5m (default: no limit)
   --json             Output in JSON format
 
 Arguments:
@@ -1159,8 +1161,8 @@ Arguments:
   tools-call, arguments are never read from stdin.
 
 Notes:
-  Runs until Ctrl+C, or until --timeout if you set it: there is no default limit here.
-  Both end with exit code 0. It is an error when the server ends the subscription.
+  Ctrl+C and --timeout both end the command with exit code 0. It is an error when the
+  server ends the subscription.
   Only events go to stdout, one per line. Interrupted connections are restored.
   To continue later, pass the cursor of the last event to --cursor. An event or two may
   then come again, so skip the `eventId`s you have already seen.
