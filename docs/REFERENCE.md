@@ -1076,8 +1076,9 @@ Notes:
   to a webhook of yours, see: mcpc @<session> events-subscribe --help
 
 JSON output (--json):
-  Array of `EventDescriptor` objects, as the server sent them:
+  Array of `EventType` objects, as the server sent them:
   `[{ name, description?, delivery: [...], inputSchema, payloadSchema }, ...]`
+  Schema: https://github.com/modelcontextprotocol/ext-events/blob/main/schema/beta/schema.ts
 ```
 
 ### `mcpc @<session> events-get`
@@ -1091,8 +1092,9 @@ Options:
   --json  Output in JSON format
 
 JSON output (--json):
-  `EventDescriptor` object, as the server sent it:
+  `EventType` object, as the server sent it:
   `{ name, description?, delivery: [...], inputSchema, payloadSchema }`
+  Schema: https://github.com/modelcontextprotocol/ext-events/blob/main/schema/beta/schema.ts
 ```
 
 ### `mcpc @<session> events-poll`
@@ -1129,9 +1131,10 @@ Examples:
   mcpc @<session> events-poll build.finished --cursor "$cursor" --max-age 1h
 
 JSON output (--json):
-  Object with the events and the cursor for the next call. `truncated: true` means that
-  the server no longer had some events after the given cursor:
+  Object with the `EventOccurrence`s and the cursor for the next call. `truncated: true` means
+  that the server no longer had some events after the given cursor:
   `{ events: [{ eventId, name, timestamp, data }, ...], cursor: string | null, truncated? }`
+  Schema: https://github.com/modelcontextprotocol/ext-events/blob/main/schema/beta/schema.ts
 ```
 
 ### `mcpc @<session> events-stream`
@@ -1167,6 +1170,7 @@ Examples:
 JSON output (--json):
   One `EventOccurrence` object per line (JSON Lines):
   `{ eventId, name, timestamp, data, cursor: string | null }`
+  Schema: https://github.com/modelcontextprotocol/ext-events/blob/main/schema/beta/schema.ts
 ```
 
 ### `mcpc @<session> events-subscribe`
@@ -1213,6 +1217,7 @@ Examples:
 JSON output (--json):
   `SubscribeEventsResult` object, as the server sent it:
   `{ id, refreshBefore: string | null, cursor: string | null, truncated?, deliveryStatus? }`
+  Schema: https://github.com/modelcontextprotocol/ext-events/blob/main/schema/beta/schema.ts
 ```
 
 ### `mcpc @<session> events-unsubscribe`

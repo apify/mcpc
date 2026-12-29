@@ -15,6 +15,7 @@ import {
   SCHEMA_BASE,
   LEGACY_SCHEMA_BASE,
   SKILLS_SPEC_URL,
+  EVENTS_SCHEMA_URL,
   TASKS_SPEC_URL,
   SESSION_DETAILS_HELP,
   outputHelp,
@@ -1505,8 +1506,9 @@ ${chalk.bold('Notes:')}
   extension (shown by: mcpc ${session}). The server can send the types marked [webhook]
   to a webhook of yours, see: mcpc ${session} events-subscribe --help
 ${jsonHelp(
-  'Array of `EventDescriptor` objects, as the server sent them',
-  '`[{ name, description?, delivery: [...], inputSchema, payloadSchema }, ...]`'
+  'Array of `EventType` objects, as the server sent them',
+  '`[{ name, description?, delivery: [...], inputSchema, payloadSchema }, ...]`',
+  EVENTS_SCHEMA_URL
 )}`
     )
     .action(async (_options, command) => {
@@ -1519,8 +1521,9 @@ ${jsonHelp(
     .addHelpText(
       'after',
       jsonHelp(
-        '`EventDescriptor` object, as the server sent it',
-        '`{ name, description?, delivery: [...], inputSchema, payloadSchema }`'
+        '`EventType` object, as the server sent it',
+        '`{ name, description?, delivery: [...], inputSchema, payloadSchema }`',
+        EVENTS_SCHEMA_URL
       )
     )
     .action(async (name, _options, command) => {
@@ -1561,9 +1564,10 @@ ${chalk.bold('Examples:')}
   cursor=$(mcpc ${session} events-poll build.finished --json | jq -r .cursor)
   mcpc ${session} events-poll build.finished --cursor "$cursor" --max-age 1h
 ${jsonHelp(
-  'Object with the events and the cursor for the next call. `truncated: true` means that\n' +
-    '  the server no longer had some events after the given cursor',
-  '`{ events: [{ eventId, name, timestamp, data }, ...], cursor: string | null, truncated? }`'
+  'Object with the `EventOccurrence`s and the cursor for the next call. `truncated: true` means\n' +
+    '  that the server no longer had some events after the given cursor',
+  '`{ events: [{ eventId, name, timestamp, data }, ...], cursor: string | null, truncated? }`',
+  EVENTS_SCHEMA_URL
 )}`
     )
     .action(async (name, args, opts, command) => {
@@ -1596,7 +1600,8 @@ ${chalk.bold('Examples:')}
   mcpc ${session} events-stream build.finished --json --timeout 8h >> builds.jsonl
 ${jsonHelp(
   'One `EventOccurrence` object per line (JSON Lines)',
-  '`{ eventId, name, timestamp, data, cursor: string | null }`'
+  '`{ eventId, name, timestamp, data, cursor: string | null }`',
+  EVENTS_SCHEMA_URL
 )}`
     )
     .action(async (name, args, opts, command) => {
@@ -1639,7 +1644,8 @@ ${chalk.bold('Examples:')}
     branch:=main --secret "$WEBHOOK_SECRET" --ttl 1d
 ${jsonHelp(
   '`SubscribeEventsResult` object, as the server sent it',
-  '`{ id, refreshBefore: string | null, cursor: string | null, truncated?, deliveryStatus? }`'
+  '`{ id, refreshBefore: string | null, cursor: string | null, truncated?, deliveryStatus? }`',
+  EVENTS_SCHEMA_URL
 )}`
     )
     .action(async (name, url, args, opts, command) => {
