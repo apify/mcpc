@@ -1106,9 +1106,9 @@ Get the events since a cursor, then exit.
 
 Options:
   --cursor <cursor>  Get events after this point (see below)
-  --max-age <time>   With --cursor, skip events older than e.g. 90 or 5m
+  --max-age <time>   With --cursor, max event age, in seconds or like 5m
   --wait             Wait until at least one event arrives
-  --timeout <time>   How long to --wait, e.g. 90 or 5m (default: 60)
+  --timeout <time>   How long to --wait, in seconds or like 5m (default: 60)
   --json             Output in JSON format
 
 Arguments:
@@ -1151,8 +1151,8 @@ Print events as they arrive, until stopped.
 
 Options:
   --cursor <cursor>  Start after this point instead of now
-  --max-age <time>   With --cursor, skip events older than e.g. 90 or 5m
-  --timeout <time>   Stop after e.g. 90 or 5m (default: no limit)
+  --max-age <time>   With --cursor, max event age, in seconds or like 5m
+  --timeout <time>   When to stop, in seconds or like 5m (default: never)
   --json             Output in JSON format
 
 Arguments:
@@ -1188,9 +1188,9 @@ Send events to your webhook, or renew it.
 
 Options:
   --secret <secret>  Signs what the server sends (required, see below)
-  --ttl <time>       How long to send, e.g. 1h, or "none" for no end
+  --ttl <time>       How long to send, in seconds or like 1h, or "none"
   --cursor <cursor>  Start after this point instead of now
-  --max-age <time>   With --cursor, skip events older than e.g. 90 or 5m
+  --max-age <time>   With --cursor, max event age, in seconds or like 5m
   --json             Output in JSON format
 
 Arguments:
@@ -1211,9 +1211,10 @@ Notes:
   Works with the event types that events-list shows with a `[webhook]` or
   `[webhook only]` label. Servers offer webhooks only to clients that authenticate.
   The server decides when the subscription expires (`refreshBefore`), --ttl is only a
-  suggestion. Run the same command again before that to renew it, with --cursor set to
-  the last cursor the webhook received to get what was missed if it did expire. mcpc
-  does not renew it, and closing the session does not end it.
+  suggestion ("none" asks for no expiry). Run the same command again before that to
+  renew it, with --cursor set to the last cursor the webhook received to get what was
+  missed if it did expire. mcpc does not renew it, and closing the session does not end
+  it.
   A new --secret in the same command replaces the old one.
 
 Examples:

@@ -1546,9 +1546,9 @@ ${chalk.bold('Arguments:')}
     .command('events-poll <name> [args...]')
     .description('Get the events since a cursor, then exit.')
     .option('--cursor <cursor>', 'Get events after this point (see below)')
-    .option('--max-age <time>', 'With --cursor, skip events older than e.g. 90 or 5m')
+    .option('--max-age <time>', 'With --cursor, max event age, in seconds or like 5m')
     .option('--wait', 'Wait until at least one event arrives')
-    .option('--timeout <time>', 'How long to --wait, e.g. 90 or 5m (default: 60)')
+    .option('--timeout <time>', 'How long to --wait, in seconds or like 5m (default: 60)')
     .addHelpText(
       'after',
       `${eventsArgumentsHelp('events-poll')}
@@ -1589,8 +1589,8 @@ ${jsonHelp(
     .command('events-stream <name> [args...]')
     .description('Print events as they arrive, until stopped.')
     .option('--cursor <cursor>', 'Start after this point instead of now')
-    .option('--max-age <time>', 'With --cursor, skip events older than e.g. 90 or 5m')
-    .option('--timeout <time>', 'Stop after e.g. 90 or 5m (default: no limit)')
+    .option('--max-age <time>', 'With --cursor, max event age, in seconds or like 5m')
+    .option('--timeout <time>', 'When to stop, in seconds or like 5m (default: never)')
     .addHelpText(
       'after',
       `${eventsArgumentsHelp('events-stream')}
@@ -1623,9 +1623,9 @@ ${jsonHelp(
     .command('events-subscribe <name> <url> [args...]')
     .description('Send events to your webhook, or renew it.')
     .option('--secret <secret>', 'Signs what the server sends (required, see below)')
-    .option('--ttl <time>', 'How long to send, e.g. 1h, or "none" for no end')
+    .option('--ttl <time>', 'How long to send, in seconds or like 1h, or "none"')
     .option('--cursor <cursor>', 'Start after this point instead of now')
-    .option('--max-age <time>', 'With --cursor, skip events older than e.g. 90 or 5m')
+    .option('--max-age <time>', 'With --cursor, max event age, in seconds or like 5m')
     .addHelpText(
       'after',
       `${eventsArgumentsHelp('events-subscribe', 'https://example.com/hook')}
@@ -1640,9 +1640,10 @@ ${chalk.bold('Notes:')}
   Works with the event types that events-list shows with a \`[webhook]\` or
   \`[webhook only]\` label. Servers offer webhooks only to clients that authenticate.
   The server decides when the subscription expires (\`refreshBefore\`), --ttl is only a
-  suggestion. Run the same command again before that to renew it, with --cursor set to
-  the last cursor the webhook received to get what was missed if it did expire. mcpc
-  does not renew it, and closing the session does not end it.
+  suggestion ("none" asks for no expiry). Run the same command again before that to
+  renew it, with --cursor set to the last cursor the webhook received to get what was
+  missed if it did expire. mcpc does not renew it, and closing the session does not end
+  it.
   A new --secret in the same command replaces the old one.
 
 ${chalk.bold('Examples:')}
