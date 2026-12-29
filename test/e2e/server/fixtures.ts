@@ -12,6 +12,8 @@
  */
 
 import { createHash, randomUUID } from 'crypto';
+import { appendFile, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import type http from 'http';
 
@@ -480,6 +482,8 @@ export function readBody(req: http.IncomingMessage): Promise<string> {
 /** Text tool-call result shared by both servers. */
 export type TestToolResult = {
   content: Array<{ type: 'text'; text: string }>;
+  isError?: boolean;
+  structuredContent?: Record<string, unknown>;
 };
 
 /**
@@ -491,8 +495,26 @@ export type TestToolResult = {
  */
 export async function callTestTool(
   name: string,
-  args: Record<string, unknown> | undefined
+  args: Record<string, unknown> | undefined,
+  meta?: Record<string, unknown>
 ): Promise<TestToolResult> {
+  // The x402 suite settles the authorization later, after checking the session budget.
+  const x402Dir = process.env.X402_TEST_DIR;
+  if (x402Dir && name === 'echo') {
+    const payment = meta?.['x402/payment'];
+    if (payment === undefined) {
+      const text = await readFile(join(x402Dir, 'challenge.json'), 'utf8');
+      return {
+        isError: true,
+        structuredContent: JSON.parse(text),
+        content: [{ type: 'text', text }],
+      };
+    }
+    await appendFile(join(x402Dir, 'payments.jsonl'), JSON.stringify(payment) + '\n', {
+      mode: 0o600,
+    });
+  }
+
   switch (name) {
     case 'echo':
       return {
