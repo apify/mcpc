@@ -34,6 +34,13 @@ import type {
   ListSkillsResult,
   GetSkillResult,
   ReadResourceDirectoryResult,
+  EventDescriptor,
+  EventsRequest,
+  EventStreamUpdate,
+  PollEventsOutcome,
+  SubscribeEventsRequest,
+  SubscribeEventsResult,
+  WebhookTarget,
 } from './types.js';
 import type { ListResourceTemplatesResult } from '@modelcontextprotocol/client';
 import { BridgeClient } from './bridge-client.js';
@@ -310,6 +317,81 @@ export class SessionClient implements IMcpClient {
         ) as Promise<ReadResourceDirectoryResult>,
       'readResourceDirectory'
     );
+  }
+
+  async listEvents(): Promise<EventDescriptor[]> {
+    return this.withRetry(
+      () =>
+        this.bridgeClient.request('listEvents', undefined, this.requestTimeoutSecs) as Promise<
+          EventDescriptor[]
+        >,
+      'listEvents'
+    );
+  }
+
+  /**
+   * Not retried: a network error here is usually the server not answering in time, and
+   * the caller can poll again from the same cursor.
+   */
+  async pollEvents(request: EventsRequest & { wait?: boolean }): Promise<PollEventsOutcome> {
+    return this.withLogHint(
+      () =>
+        this.bridgeClient.request(
+          'pollEvents',
+          request,
+          this.requestTimeoutSecs
+        ) as Promise<PollEventsOutcome>
+    );
+  }
+
+  /**
+   * Report events until `signal` aborts, which closes the connection to the bridge: that is
+   * how the bridge learns to stop, so this client cannot be used afterwards.
+   */
+  async streamEvents(
+    request: EventsRequest,
+    onUpdate: (update: EventStreamUpdate) => void,
+    signal: AbortSignal
+  ): Promise<void> {
+    if (signal.aborted) return;
+    const stop = (): void => void this.bridgeClient.close();
+    signal.addEventListener('abort', stop);
+    try {
+      await this.withLogHint(() => this.bridgeClient.stream('streamEvents', request, onUpdate));
+    } catch (error) {
+      if (!signal.aborted) throw error;
+    } finally {
+      signal.removeEventListener('abort', stop);
+    }
+  }
+
+  async subscribeEvents(request: SubscribeEventsRequest): Promise<SubscribeEventsResult> {
+    return this.withLogHint(
+      () =>
+        this.bridgeClient.request(
+          'subscribeEvents',
+          request,
+          this.requestTimeoutSecs
+        ) as Promise<SubscribeEventsResult>
+    );
+  }
+
+  async unsubscribeEvents(target: WebhookTarget): Promise<void> {
+    await this.withLogHint(() =>
+      this.bridgeClient.request('unsubscribeEvents', target, this.requestTimeoutSecs)
+    );
+  }
+
+  /** Run an operation that is not retried, and point its errors at the session's log. */
+  private async withLogHint<T>(operation: () => Promise<T>): Promise<T> {
+    try {
+      return await operation();
+    } catch (error) {
+      if (error instanceof Error) {
+        error.message = `${error.message}. For details, run: mcpc ${this.sessionName} logs`;
+      }
+      throw error;
+    }
   }
 
   /**

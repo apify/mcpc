@@ -10,6 +10,7 @@ import { createReadStream, watch as fsWatch, type FSWatcher, type Stats } from '
 import { join } from 'path';
 import { StringDecoder } from 'node:string_decoder';
 import { getLogsDir } from './utils.js';
+import { parseDurationMillis } from './duration.js';
 
 /**
  * A parsed log record. All fields are optional to keep the JSON output compact:
@@ -217,28 +218,6 @@ export async function readRecentLogLines(
     return collected.slice(collected.length - options.tail);
   }
   return collected;
-}
-
-/**
- * Parse a duration shorthand like "30s", "5m", "2h", "1d", "1w" into milliseconds.
- * Returns null for unparseable input.
- */
-export function parseDurationMillis(input: string): number | null {
-  const m = /^(\d+)\s*(s|sec|secs|m|min|mins|h|hr|hrs|d|day|days|w|wk|wks)$/i.exec(input.trim());
-  if (!m || !m[1] || !m[2]) return null;
-  const n = parseInt(m[1], 10);
-  const unit = m[2].toLowerCase();
-  const SEC_MILLIS = 1000;
-  const MIN_MILLIS = 60 * SEC_MILLIS;
-  const HOUR_MILLIS = 60 * MIN_MILLIS;
-  const DAY_MILLIS = 24 * HOUR_MILLIS;
-  const WEEK_MILLIS = 7 * DAY_MILLIS;
-  if (unit.startsWith('s')) return n * SEC_MILLIS;
-  if (unit.startsWith('mi') || unit === 'm') return n * MIN_MILLIS;
-  if (unit.startsWith('h')) return n * HOUR_MILLIS;
-  if (unit.startsWith('d')) return n * DAY_MILLIS;
-  if (unit.startsWith('w')) return n * WEEK_MILLIS;
-  return null;
 }
 
 /**

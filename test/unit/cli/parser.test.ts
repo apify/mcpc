@@ -546,6 +546,18 @@ describe('validateOptions', () => {
 });
 
 describe('validateArgValues', () => {
+  it('accepts --timeout in seconds or as a duration', () => {
+    for (const value of ['30', '0.5', '30s', '5m', '1h']) {
+      expect(() => validateArgValues(['--timeout', value])).not.toThrow();
+    }
+  });
+
+  it('rejects a --timeout that is not positive or too long for a timer', () => {
+    for (const value of ['0', '0s', '10abc', '25d']) {
+      expect(() => validateArgValues(['--timeout', value])).toThrow('Invalid --timeout value');
+    }
+  });
+
   it('should throw for invalid --timeout value before command token', () => {
     expect(() => validateArgValues(['--timeout', 'notanumber'])).toThrow(ClientError);
     expect(() => validateArgValues(['--timeout', 'notanumber'])).toThrow('Invalid --timeout value');

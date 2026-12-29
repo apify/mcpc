@@ -37,6 +37,10 @@ export const TASKS_SPEC_URL =
 export const SKILLS_SPEC_URL =
   'https://github.com/modelcontextprotocol/ext-skills/blob/main/specification/beta/skills.mdx';
 
+/** The Events extension's own schema, which defines the types the events commands print. */
+export const EVENTS_SCHEMA_URL =
+  'https://github.com/modelcontextprotocol/ext-events/blob/main/schema/beta/schema.ts';
+
 /**
  * The one JSON shape every server-details command returns: the server's handshake result
  * — MCP `InitializeResult` on 2025-11-25 connections, `DiscoverResult` on 2026-07-28 ones

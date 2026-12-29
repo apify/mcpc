@@ -12,6 +12,9 @@ Each version opens with a one-line summary, which also opens its GitHub release.
 ### Added
 
 - New `mcpc @session request <method>` command sends any JSON-RPC request, such as a vendor or draft method, and prints the server's result unchanged. Methods that need their own command (such as `tools/call`) or would disturb the session are refused.
+- New `events-list`, `events-get`, `events-poll` and `events-stream` commands for the MCP Events extension (MCP 2026-07-28 servers). Get the events since a cursor, wait for the next one, or print them as they arrive, no matter how the server delivers them.
+- New `events-subscribe` and `events-unsubscribe` commands register your own webhook for MCP events. `mcpc @session` lists the webhooks and when they expire.
+- `--timeout` also accepts durations such as `30s`, `5m` or `1h`. A plain number still means seconds.
 
 ### Changed
 

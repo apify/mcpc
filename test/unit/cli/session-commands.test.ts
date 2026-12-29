@@ -4,10 +4,22 @@
 
 import { isSessionCommandSupported } from '../../../src/cli/session-commands.js';
 import { KNOWN_SESSION_COMMANDS } from '../../../src/cli/parser.js';
-import { SKILLS_EXTENSION_KEY, TASKS_EXTENSION_KEY } from '../../../src/core/extensions.js';
+import {
+  EVENTS_EXTENSION_KEY,
+  SKILLS_EXTENSION_KEY,
+  TASKS_EXTENSION_KEY,
+} from '../../../src/core/extensions.js';
 import type { ServerDetails } from '../../../src/lib/types.js';
 
 const ALWAYS = ['help', 'close', 'restart', 'ping', 'request', 'logs', 'grep'];
+const EVENTS = [
+  'events-get',
+  'events-list',
+  'events-poll',
+  'events-stream',
+  'events-subscribe',
+  'events-unsubscribe',
+];
 const TASKS = ['tasks-list', 'tasks-get', 'tasks-result', 'tasks-cancel'];
 
 function supported(protocolVersion: string, capabilities: ServerDetails['capabilities']): string[] {
@@ -55,11 +67,15 @@ describe('isSessionCommandSupported', () => {
 
   it('offers extension commands only on 2026-07-28 connections', () => {
     const capabilities = {
-      extensions: { [SKILLS_EXTENSION_KEY]: {}, [TASKS_EXTENSION_KEY]: {} },
+      extensions: {
+        [EVENTS_EXTENSION_KEY]: {},
+        [SKILLS_EXTENSION_KEY]: {},
+        [TASKS_EXTENSION_KEY]: {},
+      },
     };
     expect(supported('2025-11-25', capabilities)).toEqual([]);
     expect(supported('2026-07-28', capabilities)).toEqual(
-      ['server-discover', 'skills-get', 'skills-list', ...TASKS].sort()
+      ['server-discover', 'skills-get', 'skills-list', ...EVENTS, ...TASKS].sort()
     );
     expect(
       supported('2026-07-28', { extensions: { [SKILLS_EXTENSION_KEY]: { directoryRead: true } } })

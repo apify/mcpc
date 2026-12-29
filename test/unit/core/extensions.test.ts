@@ -10,6 +10,7 @@ import {
   APPS_EXTENSION_KEY,
   CLIENT_CREDENTIALS_EXTENSION_KEY,
   ENTERPRISE_MANAGED_AUTH_EXTENSION_KEY,
+  EVENTS_EXTENSION_KEY,
   MCP_EXTENSIONS,
   SKILLS_EXTENSION_KEY,
   TASKS_EXTENSION_KEY,
@@ -29,6 +30,7 @@ describe('MCP extension registry', () => {
     );
     expect(SKILLS_EXTENSION_KEY).toBe('io.modelcontextprotocol/skills');
     expect(TASKS_EXTENSION_KEY).toBe('io.modelcontextprotocol/tasks');
+    expect(EVENTS_EXTENSION_KEY).toBe('io.modelcontextprotocol/events');
   });
 
   it('covers every official extension exactly once', () => {
@@ -39,6 +41,7 @@ describe('MCP extension registry', () => {
         APPS_EXTENSION_KEY,
         CLIENT_CREDENTIALS_EXTENSION_KEY,
         ENTERPRISE_MANAGED_AUTH_EXTENSION_KEY,
+        EVENTS_EXTENSION_KEY,
         SKILLS_EXTENSION_KEY,
         TASKS_EXTENSION_KEY,
       ])
@@ -56,6 +59,11 @@ describe('MCP extension registry', () => {
     for (const extension of MCP_EXTENSIONS) {
       if (extension.declaredByClient) expect(extension.support).toBe('full');
     }
+  });
+
+  it('leaves the declaration of events to the SDK, which refuses a second one', () => {
+    expect(findMcpExtension(EVENTS_EXTENSION_KEY)?.declaredByClient).toBe(true);
+    expect(clientExtensionDeclarations()).not.toHaveProperty([EVENTS_EXTENSION_KEY]);
   });
 
   it('does not declare skills, which the spec has servers declare', () => {

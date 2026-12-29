@@ -43,6 +43,12 @@ New to mcpc? Start with the [README](../README.md), or run `mcpc help --skill` f
   - [`mcpc @<session> resources-directory-read`](#mcpc-session-resources-directory-read)
   - [`mcpc @<session> skills-list`](#mcpc-session-skills-list)
   - [`mcpc @<session> skills-get`](#mcpc-session-skills-get)
+  - [`mcpc @<session> events-list`](#mcpc-session-events-list)
+  - [`mcpc @<session> events-get`](#mcpc-session-events-get)
+  - [`mcpc @<session> events-poll`](#mcpc-session-events-poll)
+  - [`mcpc @<session> events-stream`](#mcpc-session-events-stream)
+  - [`mcpc @<session> events-subscribe`](#mcpc-session-events-subscribe)
+  - [`mcpc @<session> events-unsubscribe`](#mcpc-session-events-unsubscribe)
   - [`mcpc @<session> logging-set-level`](#mcpc-session-logging-set-level)
   - [`mcpc @<session> ping`](#mcpc-session-ping)
   - [`mcpc @<session> server-discover`](#mcpc-session-server-discover)
@@ -71,7 +77,7 @@ Options:
   --json                         Output in JSON format for scripting
   --verbose                      Enable debug logging
   --profile <name>               OAuth profile for the server ("default" if not provided)
-  --timeout <seconds>            Request timeout in seconds (default: 60)
+  --timeout <time>               Request timeout, in seconds or like 5m (default: 60)
   --max-chars <n>                Truncate output to n characters (ignored in --json mode)
   --insecure                     Skip TLS certificate verification (for self-signed certs)
   -v, --version                  Output the version number
@@ -98,6 +104,12 @@ MCP session commands (after connecting):
   <@session> resources-directory-read <uri>
   <@session> skills-list
   <@session> skills-get <skill> [file] [--raw]
+  <@session> events-list [--full]
+  <@session> events-get <name>
+  <@session> events-poll <name> [arg:=val ... | <json>] [--cursor <cursor>] [--wait]
+  <@session> events-stream <name> [arg:=val ... | <json>] [--cursor <cursor>]
+  <@session> events-subscribe <name> <url> [arg:=val ... | <json>] --secret <secret>
+  <@session> events-unsubscribe <name> <url> [arg:=val ... | <json>]
   <@session> logging-set-level <level>
   <@session> ping
   <@session> server-discover
@@ -492,7 +504,7 @@ Options:
   --json                                Output in JSON format for scripting and code mode
   --verbose                             Enable debug logging
   --profile <name>                      OAuth profile override
-  --timeout <seconds>                   Request timeout in seconds (default: 60)
+  --timeout <time>                      Request timeout, in seconds or like 5m (default: 60)
   --max-chars <n>                       Truncate output to n characters (ignored in --json mode)
   --insecure                            Skip TLS certificate verification (for self-signed certs)
   -h, --help                            Display help
@@ -516,6 +528,12 @@ Commands:
   skills-list                           List the agent skills the server serves.
   skills-get <skill> [file]             Read a skill's SKILL.md, or one of its files (see below).
   resources-directory-read <uri>        List a directory resource's direct children.
+  events-list                           List the event types the server publishes.
+  events-get <name>                     Show the arguments and payload of an event type.
+  events-poll <name> [args...]          Get the events since a cursor, then exit.
+  events-stream <name> [args...]        Print events as they arrive, until stopped.
+  events-subscribe <name> <url> ...     Send events to your webhook, or renew it.
+  events-unsubscribe <name> <url> ...   Stop sending events to your webhook.
   prompts-list                          List all MCP prompts.
   prompts-get <name> [args...]          Get an MCP prompt with arguments.
   completion-complete <type> <ref> ...  Suggest values for a prompt or template argument.
@@ -670,7 +688,7 @@ Async tasks (--task, --detach):
   --detach prints the task ID (the whole Task with --json) once the server
   has created the task.
   Both fail unless the server supports tasks (the tasks capability on MCP
-  2025-11-25, per-tool in tools-list; the tasks extension on 2026-07-28).
+  2025-11-25, per-tool in tools-list; the Tasks extension on 2026-07-28).
   A 2026-07-28 server decides per call: a plain call it turns into a task is
   waited for, and --detach prints the tool result if it ran synchronously.
 
@@ -706,7 +724,7 @@ Options:
   --json  Output in JSON format
 
 Notes:
-  MCP 2025-11-25 servers list all their tasks. The 2026-07-28 tasks extension
+  MCP 2025-11-25 servers list all their tasks. The 2026-07-28 Tasks extension
   has no listing, so there this shows the tasks this session created.
 
 JSON output (--json):
@@ -974,7 +992,7 @@ Options:
   --json  Output in JSON format
 
 Notes:
-  Part of the skills extension; needs `"directoryRead": true` in the server's
+  Part of the Skills extension; needs `"directoryRead": true` in the server's
   declaration. Lists one level: descend by re-running on a child directory
   (children with MIME type `inode/directory`). Directory URIs have no
   trailing slash.
@@ -1039,6 +1057,198 @@ JSON output (--json):
   The skill entry plus the content that was read:
   `{ skill: { uri, frontmatter, resources }, contents: [{ uri, mimeType?, text? | blob? }] }`
   Schema: https://github.com/modelcontextprotocol/ext-skills/blob/main/specification/beta/skills.mdx
+```
+
+### `mcpc @<session> events-list`
+
+```text
+Usage: mcpc @<session> events-list [options]
+
+List the event types the server publishes.
+
+Options:
+  --full  Show arguments and payload of every event type
+  --json  Output in JSON format
+
+Notes:
+  Events need a 2026-07-28 connection and a server that declares the Events
+  extension (shown by: mcpc @<session>).
+
+JSON output (--json):
+  Array of `EventType` objects, as the server sent them:
+  `[{ name, description?, delivery: [...], inputSchema, payloadSchema }, ...]`
+  Schema: https://github.com/modelcontextprotocol/ext-events/blob/main/schema/beta/schema.ts
+```
+
+### `mcpc @<session> events-get`
+
+```text
+Usage: mcpc @<session> events-get [options] <name>
+
+Show the arguments and payload of an event type.
+
+Options:
+  --json  Output in JSON format
+
+JSON output (--json):
+  `EventType` object, as the server sent it:
+  `{ name, description?, delivery: [...], inputSchema, payloadSchema }`
+  Schema: https://github.com/modelcontextprotocol/ext-events/blob/main/schema/beta/schema.ts
+```
+
+### `mcpc @<session> events-poll`
+
+```text
+Usage: mcpc @<session> events-poll [options] <name> [args...]
+
+Get the events since a cursor, then exit.
+
+Options:
+  --cursor <cursor>  Get events after this point (see below)
+  --max-age <time>   With --cursor, max event age, in seconds or like 5m
+  --wait             Wait until at least one event arrives
+  --timeout <time>   How long to --wait, in seconds or like 5m (default: 60)
+  --json             Output in JSON format
+
+Arguments:
+  key:=value pairs    mcpc @<session> events-poll build.finished branch:=main
+  Inline JSON         mcpc @<session> events-poll build.finished '{"branch":"main"}'
+
+  `mcpc @<session> events-get <name>` shows what an event type accepts.
+  Arguments are not read from stdin, so that the command can run in the background.
+
+Cursor:
+  A cursor marks a point in time on the server. Each call prints one: pass it to the
+  next call with --cursor to get the events that came in between.
+  If you skip --cursor, the command starts from now. It returns no past events, only the
+  cursor for your next call. Add --wait to also wait for the first new event.
+
+Notes:
+  With --wait, the command ends with no events once --timeout runs out. That is not an
+  error.
+  A null cursor means that the server keeps no past events of this type, so events
+  between two polls are lost. Use events-stream to get them all.
+
+Examples:
+  mcpc @<session> events-poll build.finished --wait --timeout 10m
+  cursor=$(mcpc @<session> events-poll build.finished --json | jq -r .cursor)
+  mcpc @<session> events-poll build.finished --cursor "$cursor" --max-age 1h
+
+JSON output (--json):
+  Object with the `EventOccurrence`s and the cursor for the next call. `truncated: true` means
+  that the server no longer had some events after the given cursor:
+  `{ events: [{ eventId, name, timestamp, data }, ...], cursor: string | null, truncated? }`
+  Schema: https://github.com/modelcontextprotocol/ext-events/blob/main/schema/beta/schema.ts
+```
+
+### `mcpc @<session> events-stream`
+
+```text
+Usage: mcpc @<session> events-stream [options] <name> [args...]
+
+Print events as they arrive, until stopped.
+
+Options:
+  --cursor <cursor>  Start after this point instead of now
+  --max-age <time>   With --cursor, max event age, in seconds or like 5m
+  --timeout <time>   When to stop, in seconds or like 5m (default: never)
+  --json             Output in JSON format
+
+Arguments:
+  key:=value pairs    mcpc @<session> events-stream build.finished branch:=main
+  Inline JSON         mcpc @<session> events-stream build.finished '{"branch":"main"}'
+
+  `mcpc @<session> events-get <name>` shows what an event type accepts.
+  Arguments are not read from stdin, so that the command can run in the background.
+
+Notes:
+  Ctrl+C and --timeout both end the command with exit code 0. It is an error when the
+  server ends the subscription.
+  Only events go to stdout, one per line. Interrupted connections are restored.
+  To continue later, pass the cursor of the last event to --cursor. An event or two may
+  then come again, so skip the `eventId`s you have already seen.
+
+Examples:
+  mcpc @<session> events-stream build.finished branch:=main
+  mcpc @<session> events-stream build.finished --json --timeout 8h >> builds.jsonl
+
+JSON output (--json):
+  One `EventOccurrence` object per line (JSON Lines):
+  `{ eventId, name, timestamp, data, cursor: string | null }`
+  Schema: https://github.com/modelcontextprotocol/ext-events/blob/main/schema/beta/schema.ts
+```
+
+### `mcpc @<session> events-subscribe`
+
+```text
+Usage: mcpc @<session> events-subscribe [options] <name> <url> [args...]
+
+Send events to your webhook, or renew it.
+
+Options:
+  --secret <secret>  Signs what the server sends (required, see below)
+  --ttl <time>       How long to send, in seconds or like 1h, or "none"
+  --cursor <cursor>  Start after this point instead of now
+  --max-age <time>   With --cursor, max event age, in seconds or like 5m
+  --json             Output in JSON format
+
+Arguments:
+  key:=value pairs    mcpc @<session> events-subscribe build.finished https://example.com/hook branch:=main
+  Inline JSON         mcpc @<session> events-subscribe build.finished https://example.com/hook '{"branch":"main"}'
+
+  `mcpc @<session> events-get <name>` shows what an event type accepts.
+  Arguments are not read from stdin, so that the command can run in the background.
+
+Webhook:
+  <url> is a receiver of your own that the server can reach. mcpc only registers it.
+  The server sends HTTPS requests signed with --secret (see standardwebhooks.com). Give
+  the secret to the receiver first: the server may check it right away, by a signed
+  request with `{ type: "verification", challenge }` that the receiver has to answer with
+  `{ "challenge": "..." }`. To make a secret, run: echo "whsec_$(openssl rand -base64 32)"
+
+Notes:
+  Works with the event types that events-list shows with a `[webhook]` or
+  `[webhook only]` label. Servers offer webhooks only to clients that authenticate.
+  The server decides when the subscription expires (`refreshBefore`), --ttl is only a
+  suggestion ("none" asks for no expiry). Run the same command again before that to
+  renew it, with --cursor set to the last cursor the webhook received to get what was
+  missed if it did expire. mcpc does not renew it, and closing the session does not end
+  it.
+  A new --secret in the same command replaces the old one.
+
+Examples:
+  mcpc @<session> events-subscribe build.finished https://example.com/hook \
+    branch:=main --secret "$WEBHOOK_SECRET" --ttl 1d
+
+JSON output (--json):
+  `SubscribeEventsResult` object, as the server sent it:
+  `{ id, refreshBefore: string | null, cursor: string | null, truncated?, deliveryStatus? }`
+  Schema: https://github.com/modelcontextprotocol/ext-events/blob/main/schema/beta/schema.ts
+```
+
+### `mcpc @<session> events-unsubscribe`
+
+```text
+Usage: mcpc @<session> events-unsubscribe [options] <name> <url> [args...]
+
+Stop sending events to your webhook.
+
+Options:
+  --json  Output in JSON format
+
+Arguments:
+  key:=value pairs    mcpc @<session> events-unsubscribe build.finished https://example.com/hook branch:=main
+  Inline JSON         mcpc @<session> events-unsubscribe build.finished https://example.com/hook '{"branch":"main"}'
+
+  `mcpc @<session> events-get <name>` shows what an event type accepts.
+  Arguments are not read from stdin, so that the command can run in the background.
+
+Notes:
+  Give the same name, URL and arguments as in events-subscribe. The subscriptions of
+  this session are listed by: mcpc @<session>
+
+JSON output (--json):
+  `{ unsubscribed: true, name, arguments?, url }`
 ```
 
 ### `mcpc @<session> logging-set-level`
@@ -1120,10 +1330,10 @@ Notes:
   For vendor and draft methods that have no mcpc command, and for seeing exactly
   what a server answers. Prefer the dedicated commands for everything else: they
   fetch all pages, validate the result and format it.
-  Refused: tools/call, tasks/cancel, resources/subscribe, resources/unsubscribe and
-  logging/setLevel (use their mcpc commands), tasks/update, initialize,
-  subscriptions/listen, notifications/*, and core methods that the session's
-  protocol version does not have.
+  Refused: tools/call, tasks/cancel, resources/subscribe, resources/unsubscribe,
+  events/stream, events/subscribe, events/unsubscribe and logging/setLevel (use their
+  mcpc commands), tasks/update, initialize, subscriptions/listen, notifications/*, and
+  core methods that the session's protocol version does not have.
 
 JSON output (--json):
   The `result` object, exactly as the server sent it. A JSON-RPC error goes to stderr:

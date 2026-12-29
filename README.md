@@ -17,7 +17,7 @@ universal programming interface there is: the UNIX shell.
 
 **Key features:**
 
-- 🔧 [**Full MCP support**](#mcp-support) - Tools, Resources, Prompts, Tasks, Skills, Completions, Notifications, over both stdio and Streamable HTTP.
+- 🔧 [**Full MCP support**](#mcp-support) - Tools, Resources, Prompts, Tasks, Skills, Events, Completions, Notifications, over both stdio and Streamable HTTP.
 - 🔄 **Persistent sessions** - Keep connections to multiple servers alive in parallel, whether the server protocol is stateful or stateless.
 - 🗺️ **Progressive tool discovery** - Find relevant MCP tools on the fly to save tokens and increase accuracy.
 - 🔌 **Code mode** - JSON output composes with `jq`, `xargs`, and shell pipelines for MCP workflows as shell scripts.
@@ -167,7 +167,7 @@ Options:
   --json                         Output in JSON format for scripting
   --verbose                      Enable debug logging
   --profile <name>               OAuth profile for the server ("default" if not provided)
-  --timeout <seconds>            Request timeout in seconds (default: 60)
+  --timeout <time>               Request timeout, in seconds or like 5m (default: 60)
   --max-chars <n>                Truncate output to n characters (ignored in --json mode)
   --insecure                     Skip TLS certificate verification (for self-signed certs)
   -v, --version                  Output the version number
@@ -194,6 +194,12 @@ MCP session commands (after connecting):
   <@session> resources-directory-read <uri>
   <@session> skills-list
   <@session> skills-get <skill> [file] [--raw]
+  <@session> events-list [--full]
+  <@session> events-get <name>
+  <@session> events-poll <name> [arg:=val ... | <json>] [--cursor <cursor>] [--wait]
+  <@session> events-stream <name> [arg:=val ... | <json>] [--cursor <cursor>]
+  <@session> events-subscribe <name> <url> [arg:=val ... | <json>] --secret <secret>
+  <@session> events-unsubscribe <name> <url> [arg:=val ... | <json>]
   <@session> logging-set-level <level>
   <@session> ping
   <@session> server-discover
@@ -1021,10 +1027,11 @@ Where `mcpc` stands on each part of the MCP specification:
 | 🔄 [**Sessions**](#sessions)                         | ✅ Supported (with automatic keepalive)                           |
 | 📖 [**Server instructions**](#server-instructions)   | ✅ Supported                                                      |
 | 🔧 [**Tools**](#tools)                               | ✅ Supported (incl. list changed notifications)                   |
-| ⏳ [**Async tasks**](#async-tasks)                   | ✅ Supported (2025-11-25 core tasks and the 2026-07-28 tasks extension) |
+| ⏳ [**Async tasks**](#async-tasks)                   | ✅ Supported (2025-11-25 core tasks and the 2026-07-28 Tasks extension) |
 | 💬 [**Prompts**](#prompts)                           | ✅ Supported (incl. list changed notifications)                   |
 | 📦 [**Resources**](#resources)                       | ✅ Supported (incl. subscriptions and list changed notifications) |
-| 🧠 [**Skills**](#skills)                             | ✅ Supported (skills extension, 2026-07-28 servers)              |
+| 🧠 [**Skills**](#skills)                             | ✅ Supported (Skills extension, 2026-07-28 servers)              |
+| 📡 [**Events**](#events)                             | ✅ Supported (Events extension, 2026-07-28 servers)              |
 | 📝 [**Logging**](#server-logs)                       | ⚠️ Deprecated (removed by MCP 2026-07-28)                         |
 | 🔔 [**Notifications**](#list-change-notifications)   | ✅ Supported                                                       |
 | 📄 [**Pagination**](#pagination)                     | ✅ Supported                                                       |
@@ -1052,10 +1059,10 @@ client and server capabilities. Where `mcpc` stands on the
 | [Skills](https://modelcontextprotocol.io/extensions/skills/overview)                                           | ✅ `skills-list`, `skills-get`, `resources-directory-read` on MCP 2026-07-28 servers ([details](#skills)) |
 | [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)                                           | ❌ Interactive HTML interfaces have no equivalent on a terminal                |
 | [Tasks](https://modelcontextprotocol.io/extensions/tasks/overview)                                             | ✅ `tools-call --task/--detach`, `tasks-get`, `tasks-result`, `tasks-cancel`, `tasks-list` on MCP 2026-07-28 servers ([details](#async-tasks)) |
-| [Events](https://github.com/modelcontextprotocol/ext-events)                                                   | 🚧 Not supported yet, planned                                                  |
+| [Events](https://github.com/modelcontextprotocol/ext-events)                                                   | ✅ `events-list`, `events-get`, `events-poll`, `events-stream`, `events-subscribe`, `events-unsubscribe` on MCP 2026-07-28 servers ([details](#events)) |
 
-The two auth extensions and tasks are the ones a client declares: `mcpc` declares all three to
-every server it connects to, so a server can tell what this client can do before any token is
+The two auth extensions, tasks and events are the ones a client declares: `mcpc` declares all four
+to every server it connects to, so a server can tell what this client can do before any token is
 issued, and can answer a tool call with a task handle. Skills is declared by servers only — a
 client issues `skills/list` and `skills/get` once it sees that declaration. `mcpc @session` lists
 what a server declares in return, and says which of those `mcpc` can use.
@@ -1281,6 +1288,72 @@ Skills appear under capabilities in `mcpc @session` output when a server declare
 `capabilities.extensions["io.modelcontextprotocol/skills"]`. Skill content is treated as untrusted
 input — `mcpc` only reads and prints it; it never executes hooks, scripts, or other frontmatter-declared
 behavior, and `allowed-tools` grants nothing.
+
+### Events
+
+Instead of asking a server again and again whether something has happened, let it tell you. Servers with
+the [MCP Events extension](https://github.com/modelcontextprotocol/ext-events) publish event types, such
+as a finished build or a new message:
+
+```bash
+# List the event types, then see the arguments and payload of one
+mcpc @ci events-list
+mcpc @ci events-get build.finished
+
+# Print events as they arrive, until Ctrl+C or --timeout
+mcpc @ci events-stream build.finished branch:=main
+mcpc --json @ci events-stream build.finished --timeout 8h >> builds.jsonl
+
+# Wait for the next event, then exit
+mcpc @ci events-poll build.finished --wait --timeout 10m
+
+# Get what is new since the last call
+cursor=$(mcpc --json @ci events-poll build.finished | jq -r .cursor)
+mcpc --json @ci events-poll build.finished --cursor "$cursor"
+```
+
+`events-stream` and `events-poll` work the same whether the server delivers the events by polling or by a
+push stream, so there is nothing to look up first.
+
+- **`events-poll`** returns `{ events, cursor }`. Pass the cursor to the next call to get the events that
+  came in between. Without `--cursor` it starts from now: no past events, only the cursor for the next call.
+- **`events-stream`** prints one event per line, and nothing else, to stdout. To continue later, pass the
+  `cursor` of the last event to `--cursor`.
+- **`--max-age <time>`** skips events after the cursor that are older than this, for example
+  `--max-age 1h` after a long break.
+
+#### Webhooks
+
+Event types marked `[webhook]` in `events-list` can also be sent to an HTTPS endpoint of yours, with no
+`mcpc` running:
+
+```bash
+WEBHOOK_SECRET="whsec_$(openssl rand -base64 32)"   # give it to your endpoint first
+mcpc @ci events-subscribe build.finished https://example.com/hook branch:=main \
+  --secret "$WEBHOOK_SECRET" --ttl 1d
+mcpc @ci events-unsubscribe build.finished https://example.com/hook branch:=main
+```
+
+The server signs its requests with the secret, as described by
+[Standard Webhooks](https://www.standardwebhooks.com). Before the first event it may send a signed
+`{ "type": "verification", "challenge": "..." }`, which your endpoint must answer with
+`{ "challenge": "..." }`. `mcpc @ci` lists the subscriptions made in the session and when they expire.
+
+#### Limitations
+
+- **New extension**: it needs MCP `2026-07-28` or later, and both the extension and its support in the MCP
+  SDK are experimental, so details may change.
+- **Nothing is collected in the background**: a session gets events only while `events-stream` or
+  `events-poll` runs. What came in between is available through `--cursor`, for as long as the server
+  keeps it.
+- **Not every event type can be replayed**: when `cursor` is `null`, the server keeps no past events, and
+  those between two commands or during a lost connection are gone. Use `events-stream`, or a webhook.
+- **Events may repeat**: after `events-stream --cursor`, skip the `eventId`s you have already seen.
+- **Webhooks are yours to run and renew**: `mcpc` only registers them. The server decides when a
+  subscription expires, whatever `--ttl` says, and `mcpc` does not renew it: run the same
+  `events-subscribe` again in time. Closing the session does not end it, but its list is lost.
+- **Webhooks need authentication**: servers offer them only to clients that are logged in.
+- **The [MCP proxy](#mcp-proxy) does not pass events on.**
 
 ### List change notifications
 
