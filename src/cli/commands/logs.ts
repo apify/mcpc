@@ -15,10 +15,11 @@ import {
   parseLogLine,
   parseLogLines,
   readRecentLogLines,
-  resolveSince,
+  parseIsoTimestamp,
   type LogRecord,
 } from '../../lib/log-reader.js';
 import { formatJson, formatSessionLine } from '../output.js';
+import { parseDurationOption } from '../parser.js';
 import type { CommandOptions, SessionData } from '../../lib/types.js';
 
 const DEFAULT_TAIL = 50;
@@ -50,13 +51,12 @@ export async function showLogs(target: string, options: LogsCommandOptions): Pro
   }
 
   let since: Date | undefined;
-  if (options.since) {
-    since = resolveSince(options.since) ?? undefined;
+  if (options.since !== undefined) {
+    since = parseIsoTimestamp(options.since) ?? undefined;
     if (!since) {
-      throw new ClientError(
-        `Invalid --since value: "${options.since}". ` +
-          `Use a duration (e.g. 30s, 5m, 2h, 1d, 1w) or an ISO 8601 timestamp.`
-      );
+      const alternative = 'an ISO 8601 timestamp';
+      const sinceSecs = parseDurationOption('--since', options.since, { alternative });
+      since = new Date(Date.now() - sinceSecs * 1000);
     }
   }
 

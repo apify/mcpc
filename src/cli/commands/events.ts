@@ -12,10 +12,10 @@
 import chalk from 'chalk';
 import type { CommandOptions, EventsRequest, SubscribeEventsRequest } from '../../lib/types.js';
 import { ClientError, NetworkError } from '../../lib/errors.js';
-import { formatDurationSecs, parseDurationSecs } from '../../lib/duration.js';
+import { formatDurationSecs } from '../../lib/duration.js';
 import { getSession } from '../../lib/sessions.js';
 import { withMcpClient } from '../helpers.js';
-import { parseCommandArgs } from '../parser.js';
+import { parseCommandArgs, parseDurationOption } from '../parser.js';
 import {
   formatEvent,
   formatEventExamples,
@@ -55,12 +55,7 @@ export function buildEventsRequest(name: string, options: EventsCommandOptions):
   }
   if (options.cursor !== undefined) request.cursor = options.cursor;
   if (options.maxAge !== undefined) {
-    const maxAgeSecs = parseDurationSecs(options.maxAge);
-    if (maxAgeSecs === null) {
-      throw new ClientError(
-        `Invalid --max-age value: "${options.maxAge}". Must be a number of seconds, or a duration like 30s, 5m or 1h.`
-      );
-    }
+    const maxAgeSecs = parseDurationOption('--max-age', options.maxAge);
     if (options.cursor === undefined) {
       throw new ClientError(
         '--max-age needs --cursor: it skips old events after the cursor. ' +
@@ -295,12 +290,7 @@ export function buildSubscribeRequest(
   if (options.ttl === 'none') {
     request.ttlMs = null;
   } else if (options.ttl !== undefined) {
-    const ttlSecs = parseDurationSecs(options.ttl);
-    if (!ttlSecs) {
-      throw new ClientError(
-        `Invalid --ttl value: "${options.ttl}". Must be a number of seconds, a duration like 30m or 1d, or "none".`
-      );
-    }
+    const ttlSecs = parseDurationOption('--ttl', options.ttl, { alternative: '"none"' });
     request.ttlMs = Math.round(ttlSecs * 1000);
   }
   return request;

@@ -20,6 +20,7 @@ import {
   preProcessX402Argv,
   parseProxyArg,
   getTimeoutArg,
+  parseDurationOption,
   extractOptions,
 } from '../../../src/cli/parser.js';
 import { ClientError } from '../../../src/lib/errors.js';
@@ -553,9 +554,11 @@ describe('validateArgValues', () => {
   });
 
   it('rejects a --timeout that is not positive or too long for a timer', () => {
-    for (const value of ['0', '0s', '10abc', '25d']) {
+    for (const value of ['0', '0s', '-5', '-5m', 'NaN', '10abc', '25d', '']) {
       expect(() => validateArgValues(['--timeout', value])).toThrow('Invalid --timeout value');
+      expect(() => validateArgValues([`--timeout=${value}`])).toThrow('Invalid --timeout value');
     }
+    expect(() => validateArgValues(['--timeout'])).toThrow('Invalid --timeout value');
   });
 
   it('should throw for invalid --timeout value before command token', () => {
@@ -924,6 +927,33 @@ describe('preProcessSkillArgv', () => {
 
   it('leaves argv without `--skill` untouched', () => {
     expect(preProcessSkillArgv([...head, 'help'])).toEqual([...head, 'help']);
+  });
+});
+
+describe('parseDurationOption', () => {
+  it('accepts seconds or a number with a unit', () => {
+    expect(parseDurationOption('--ttl', '90')).toBe(90);
+    expect(parseDurationOption('--ttl', '1.5h')).toBe(5400);
+    expect(parseDurationOption('--ttl', '3650d')).toBe(3650 * 86400);
+  });
+
+  it.each(['', '0', '0s', '0.0001', '-5', '-5m', 'NaN', 'Infinity', '1e3', '5x', '1h30m'])(
+    'rejects %j',
+    (value) => {
+      expect(() => parseDurationOption('--ttl', value)).toThrow(
+        `Invalid --ttl value: "${value}". Must be a positive number of seconds`
+      );
+    }
+  );
+
+  it.each(['3651d', '99999999999', '9'.repeat(400)])('rejects %j as too long', (value) => {
+    expect(() => parseDurationOption('--ttl', value)).toThrow(/Must be at most 3650d\.$/);
+  });
+
+  it('names what else the option accepts', () => {
+    expect(() => parseDurationOption('--ttl', 'x', { alternative: '"none"' })).toThrow(
+      /1h or 1d, or "none"\.$/
+    );
   });
 });
 

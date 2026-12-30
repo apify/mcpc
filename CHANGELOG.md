@@ -14,7 +14,7 @@ Each version opens with a one-line summary, which also opens its GitHub release.
 - New `mcpc @session request <method>` command sends any JSON-RPC request, such as a vendor or draft method, and prints the server's result unchanged. Methods that need their own command (such as `tools/call`) or would disturb the session are refused.
 - New `events-list`, `events-get`, `events-poll` and `events-stream` commands for the MCP Events extension (MCP 2026-07-28 servers). Get the events since a cursor, wait for the next one, or print them as they arrive, no matter how the server delivers them.
 - New `events-subscribe` and `events-unsubscribe` commands register your own webhook for MCP events. `mcpc @session` lists the webhooks and when they expire.
-- `--timeout` also accepts durations such as `30s`, `5m` or `1h`. A plain number still means seconds.
+- `--timeout` and `x402 sign --expiry` also accept durations such as `30s`, `5m` or `1.5h`, and `logs --since` also accepts plain seconds.
 
 ### Changed
 
@@ -22,6 +22,7 @@ Each version opens with a one-line summary, which also opens its GitHub release.
 
 ### Fixed
 
+- Options that take a time now always fail on a value that is empty, zero, negative, not a duration or too long. Before, `mcpc @session --timeout` without a value was ignored, and `x402 sign --expiry 5m` meant 5 seconds.
 - The MCP proxy (`connect --proxy`) passes on the server's JSON-RPC errors with their own code, message and data. Before, every error reached its clients as code 2, an mcpc exit code.
 - Tool results and other server responses can now be up to 100 MB instead of 10 MB, so large images returned inline are no longer lost.
 - A one-off `--timeout` no longer applies to other commands running on the same session at the same time. Before, a command started while another one with `--timeout 5` was still running also timed out after 5 seconds.

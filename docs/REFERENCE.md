@@ -403,7 +403,7 @@ Commands:
 
 sign options:
   --amount <usd>         Override amount in USD (for upto: max authorization cap)
-  --expiry <seconds>     Override expiry in seconds
+  --expiry <time>        Override expiry, in seconds or like 5m
   --scheme <preference>  Payment scheme: auto (default), upto, or exact
   --no-approve           Skip the upto Permit2 allowance check & auto-approval
 
@@ -468,7 +468,7 @@ Sign a payment from a base64 PAYMENT-REQUIRED header
 
 Options:
   --amount <usd>              Override amount in USD (for upto: max authorization cap)
-  --expiry <seconds>          Override expiry in seconds
+  --expiry <time>             Override expiry, in seconds or like 5m
   --scheme <auto|upto|exact>  Payment scheme preference (default: "auto")
   --no-approve                Skip the upto Permit2 allowance check & auto-approval
   -h, --help                  Display help
@@ -1348,10 +1348,10 @@ Usage: mcpc @<session> logs [options]
 Show or follow the bridge log file for this session.
 
 Options:
-  -n, --tail <n>   Number of recent lines to show (default: 50)
-  --follow         Stream new log lines as they are written
-  --since <value>  Only show entries newer than a duration (30s, 5m, 2h, 1d) or ISO timestamp
-  --json           Output in JSON format
+  -n, --tail <n>  Number of recent lines to show (default: 50)
+  --follow        Stream new log lines as they are written
+  --since <time>  Max entry age, in seconds or like 5m, or ISO timestamp
+  --json          Output in JSON format
 
 Examples:
   mcpc @<session> logs                  Last 50 lines

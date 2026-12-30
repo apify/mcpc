@@ -144,7 +144,7 @@ function getOptionsFromCommand(command: Command): HandlerOptions {
   };
 
   // Only include optional properties if they're present
-  if (opts.timeout) {
+  if (opts.timeout !== undefined) {
     options.timeoutSecs = parseTimeoutSecs(opts.timeout as string);
   }
   if (opts.profile === false) {
@@ -1855,10 +1855,7 @@ ${jsonHelp(
     .description('Show or follow the bridge log file for this session.')
     .option('-n, --tail <n>', 'Number of recent lines to show (default: 50)')
     .option('--follow', 'Stream new log lines as they are written')
-    .option(
-      '--since <value>',
-      'Only show entries newer than a duration (30s, 5m, 2h, 1d) or ISO timestamp'
-    )
+    .option('--since <time>', 'Max entry age, in seconds or like 5m, or ISO timestamp')
     .addHelpText(
       'after',
       `
@@ -1889,7 +1886,7 @@ ${jsonHelp(
         ...getOptionsFromCommand(command),
         ...(tail !== undefined && { tail }),
         ...(opts.follow && { follow: true }),
-        ...(opts.since && { since: opts.since as string }),
+        ...(opts.since !== undefined && { since: opts.since as string }),
       });
     });
 }

@@ -215,6 +215,9 @@ Agent guide: mcpc help --skill
 [REFERENCE.md](docs/REFERENCE.md) collects the full `--help` output of every command in one page.
 In your terminal, run `mcpc help <command>` to see the same help for a single command.
 
+Options that take a `<time>` accept seconds (`90`) or a number with a unit: `s`, `m`, `h`, `d` or `w`
+(`30s`, `1.5h`, `7d`).
+
 ### General actions
 
 With no arguments, `mcpc` lists all active sessions and saved OAuth profiles:
@@ -886,11 +889,11 @@ mcpc x402 sign <base64-payment-required>
 # Override the amount (in USD, e.g. 2.50 = $2.50)
 mcpc x402 sign <base64-payment-required> --amount 2.50
 
-# Override the expiry (in seconds from now)
-mcpc x402 sign <base64-payment-required> --expiry 7200
+# Override the expiry (time from now)
+mcpc x402 sign <base64-payment-required> --expiry 2h
 
 # Combine overrides and use JSON output
-mcpc x402 sign <base64-payment-required> --amount 1.00 --expiry 3600 --json
+mcpc x402 sign <base64-payment-required> --amount 1.00 --expiry 1h --json
 ```
 
 **Options:**
@@ -898,7 +901,7 @@ mcpc x402 sign <base64-payment-required> --amount 1.00 --expiry 3600 --json
 | Option               | Description                                                             |
 | -------------------- | ----------------------------------------------------------------------- |
 | `--amount <usd>`     | Override the payment amount in USD (e.g. `0.50` for $0.50)              |
-| `--expiry <seconds>` | Override the payment expiry in seconds from now (e.g. `3600`)           |
+| `--expiry <time>`    | Override the payment expiry, from now, in seconds or like `1h`          |
 | `--scheme <val>`     | Scheme preference: `auto` (default, upto > exact), `upto`, or `exact`   |
 | `--no-approve`       | For `upto`, skip checking and auto-approving on-chain Permit2 allowance |
 
