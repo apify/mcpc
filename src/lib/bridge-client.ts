@@ -17,7 +17,7 @@
 
 import { connect, type Socket } from 'net';
 import { EventEmitter } from 'events';
-import type { IpcMessage, TaskUpdate, X402WalletCredentials } from './types.js';
+import type { EventStreamUpdate, IpcMessage, TaskUpdate, X402WalletCredentials } from './types.js';
 import { createLogger } from './logger.js';
 import {
   NetworkError,
@@ -75,7 +75,7 @@ export class BridgeClient extends EventEmitter {
     {
       resolve: (result: unknown) => void;
       reject: (error: Error) => void;
-      timeoutId: NodeJS.Timeout;
+      timeoutId?: NodeJS.Timeout;
     }
   >();
 
@@ -261,6 +261,8 @@ export class BridgeClient extends EventEmitter {
       const update: TaskUpdate = message.taskUpdate;
       logger.debug(`Received task update for request ${message.id}:`, update.status);
       this.emit(`task-update:${message.id}`, update);
+    } else if (message.type === 'stream-update' && message.id && message.streamUpdate) {
+      this.emit(`stream-update:${message.id}`, message.streamUpdate);
     }
     // Ignore other message types (health-ok, etc.)
   }
@@ -321,6 +323,32 @@ export class BridgeClient extends EventEmitter {
     this.socket.write(data);
 
     return promise;
+  }
+
+  /**
+   * Send a request that reports updates for as long as it runs. It has no timeout: it ends
+   * when the bridge answers it, or when this client is closed.
+   */
+  async stream(
+    method: string,
+    params: unknown,
+    onUpdate: (update: EventStreamUpdate) => void
+  ): Promise<void> {
+    if (!this.socket) {
+      throw new NetworkError('Not connected to bridge');
+    }
+    const id = generateRequestId();
+    const updateEvent = `stream-update:${id}`;
+    this.on(updateEvent, onUpdate);
+    try {
+      const done = new Promise<unknown>((resolve, reject) => {
+        this.pendingRequests.set(id, { resolve, reject });
+      });
+      this.send({ type: 'request', id, method, params });
+      await done;
+    } finally {
+      this.removeListener(updateEvent, onUpdate);
+    }
   }
 
   /**

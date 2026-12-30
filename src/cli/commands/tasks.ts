@@ -44,7 +44,7 @@ export async function getTaskResult(
 
 /**
  * List tasks: the server's own list on 2025-11-25 connections; on 2026-07-28 ones — where
- * the tasks extension has no listing — the tasks this session created.
+ * the Tasks extension has no listing — the tasks this session created.
  */
 export async function listTasks(target: string, options: CommandOptions): Promise<void> {
   await withMcpClient(target, options, async (client, _context) => {

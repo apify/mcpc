@@ -321,6 +321,7 @@ export async function showServerDetails(
     // in sessions.json — read from disk, no server round-trip needed
     const sessionData = target.startsWith('@') ? await getSession(target) : undefined;
     const resourceSubscriptions = Object.values(sessionData?.resourceSubscriptions ?? {});
+    const eventSubscriptions = sessionData?.eventSubscriptions ?? [];
 
     if (options.outputMode === 'human') {
       console.log(
@@ -329,7 +330,8 @@ export async function showServerDetails(
           target,
           tools,
           resourceSubscriptions,
-          context.serverConfig?.protocolVersion
+          context.serverConfig?.protocolVersion,
+          eventSubscriptions
         )
       );
     } else {
@@ -362,6 +364,7 @@ export async function showServerDetails(
               ...statelessField(connectionMode),
               ...(logPath && { logPath }),
               ...(resourceSubscriptions.length > 0 && { resourceSubscriptions }),
+              ...(eventSubscriptions.length > 0 && { eventSubscriptions }),
             },
             protocolVersion,
             ...(supportedVersions && { supportedVersions }),

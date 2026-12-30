@@ -23,7 +23,7 @@ export const SCHEMA_BASE = 'https://modelcontextprotocol.io/specification/2026-0
 export const LEGACY_SCHEMA_BASE = 'https://modelcontextprotocol.io/specification/2025-11-25/schema';
 
 /**
- * The tasks extension's spec page (MCP 2026-07-28). Its `Task` shape — `ttlMs`,
+ * The Tasks extension's spec page (MCP 2026-07-28). Its `Task` shape — `ttlMs`,
  * `pollIntervalMs`, and the inlined `result`/`error`/`inputRequests` — is defined there
  * rather than in the core schema, so the task commands link here next to the legacy page.
  */
@@ -36,6 +36,10 @@ export const TASKS_SPEC_URL =
  */
 export const SKILLS_SPEC_URL =
   'https://github.com/modelcontextprotocol/ext-skills/blob/main/specification/beta/skills.mdx';
+
+/** The Events extension's own schema, which defines the types the events commands print. */
+export const EVENTS_SCHEMA_URL =
+  'https://github.com/modelcontextprotocol/ext-events/blob/main/schema/beta/schema.ts';
 
 /**
  * The one JSON shape every server-details command returns: the server's handshake result

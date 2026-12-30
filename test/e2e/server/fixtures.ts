@@ -203,7 +203,7 @@ Generated fresh on every read.
 
 /**
  * A Standard Schema v1 validator that accepts anything, for registering request
- * handlers for methods the SDK has no built-in vocabulary for (the skills extension).
+ * handlers for methods the SDK has no built-in vocabulary for (the Skills extension).
  * The e2e servers are fixtures: what a client sends is asserted by the tests, not by
  * a schema here.
  */
@@ -485,7 +485,7 @@ export type TestToolResult = {
 /**
  * Execute one of the shared test tools (synchronous semantics only — both servers
  * intercept the task-augmented `slow-task` calls before delegating here: the v1 server
- * when the client asks with `task: {}`, the v2 server when the client declares the tasks
+ * when the client asks with `task: {}`, the v2 server when the client declares the Tasks
  * extension).
  * Throws on tool failure or unknown tool name, mirroring server-side errors.
  */

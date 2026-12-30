@@ -55,6 +55,7 @@ import {
 } from './tasks-schema.js';
 import { refusedRequestReason } from './raw-request.js';
 import { CreatedTaskShim } from './tasks-result-shim.js';
+import { EventsClient } from './events.js';
 import { createNoOpLogger, type Logger } from '../lib/logger.js';
 import {
   ClientError,
@@ -75,12 +76,15 @@ import {
   skillsUnavailableMessage,
   skillsNotDeclaredMessage,
   directoryReadUnavailableMessage,
+  eventsUnavailableMessage,
+  eventsNotDeclaredMessage,
   completionsNotDeclaredMessage,
   SERVER_INFO_META_KEY,
   SUPPORTED_PROTOCOL_VERSIONS,
 } from './protocol.js';
 import { getScopedRequestTimeout } from './request-timeout.js';
 import {
+  EVENTS_EXTENSION_KEY,
   SKILLS_EXTENSION_KEY,
   TASKS_EXTENSION_KEY,
   declaredExtensionSettings,
@@ -98,6 +102,13 @@ import type {
   ExtensionTask,
   TasksPage,
   DetachedToolCall,
+  EventDescriptor,
+  EventsRequest,
+  EventStreamUpdate,
+  PollEventsOutcome,
+  SubscribeEventsRequest,
+  SubscribeEventsResult,
+  WebhookTarget,
 } from '../lib/types.js';
 import type { JSONRPCResponse, Task } from '@modelcontextprotocol/client';
 
@@ -130,7 +141,7 @@ function taskToUpdate(task: AnyTask): TaskUpdate {
 }
 
 /**
- * Polling cadence for the 2026-07-28 tasks extension. The server's `pollIntervalMs` wins
+ * Polling cadence for the 2026-07-28 Tasks extension. The server's `pollIntervalMs` wins
  * when it sends one (the spec has clients honor it, and servers may rate-limit clients
  * that poll faster), clamped at both ends: a floor so a degenerate hint cannot turn
  * polling into a busy loop, and a ceiling because Node coerces a timer longer than
@@ -153,7 +164,7 @@ export function taskPollDelayMillis(task: ExtensionTask): number {
 }
 
 /**
- * Whether a task request failed because the server does not know the task. The tasks
+ * Whether a task request failed because the server does not know the task. The Tasks
  * extension has servers answer `tasks/get` for an invalid or expired `taskId` with
  * JSON-RPC `-32602` (Invalid params), which McpClient wraps in a ServerError carrying the
  * SDK's error as `originalError`. Any other failure — a timeout, an auth error, a malformed
@@ -316,7 +327,7 @@ const ANY_RESULT_SCHEMA: StandardSchemaV1<unknown, unknown> = {
  * them. `_onresponse` is the SDK's documented subclass seam for that; every response is
  * delegated to the base class, rewritten or not.
  *
- * - The tasks-extension shim: a `tools/call` a 2026-07-28 server answers with a task
+ * - The Tasks extension shim: a `tools/call` a 2026-07-28 server answers with a task
  *   (`resultType: "task"`) is rewritten — see tasks-result-shim.ts.
  * - `requestVerbatim()`: the result is taken out exactly as received.
  */
@@ -419,6 +430,8 @@ export class McpClient implements IMcpClient {
    * client's response path, which would otherwise reject it (see tasks-result-shim.ts).
    */
   private readonly tasksShim = new CreatedTaskShim();
+  /** The Events extension, run by the SDK (see events.ts). */
+  private readonly events = new EventsClient(() => this.getRequestOptions().timeout);
 
   constructor(clientInfo: Implementation, options: McpClientOptions = {}) {
     this.logger = options.logger || createNoOpLogger();
@@ -430,6 +443,7 @@ export class McpClient implements IMcpClient {
       // The SDK walks every page itself when a list call carries no cursor; align
       // its cap with mcpc's own instead of its default of 64 pages.
       listMaxPages: MAX_PAGINATION_PAGES,
+      extensions: [this.events.extension],
       ...options,
       // Placed after the spread so a caller-supplied versionNegotiation never
       // overrides the protocolVersion pin (or the default auto negotiation).
@@ -438,6 +452,7 @@ export class McpClient implements IMcpClient {
 
     // Set up error handling
     this.client.onerror = (error) => {
+      this.events.noteError(error);
       // Ignore abort errors - these occur when connection is closed intentionally
       if (isShutdownError(error)) {
         this.logger.debug('Client aborted (expected during close)');
@@ -924,7 +939,7 @@ export class McpClient implements IMcpClient {
   /**
    * Call a tool and return its result.
    *
-   * A 2026-07-28 server that declares the tasks extension may answer with a task handle
+   * A 2026-07-28 server that declares the Tasks extension may answer with a task handle
    * instead of the result (task creation is the server's call, not the client's). The
    * caller asked for the result, so that case is followed to its end here: the task is
    * polled until it finishes and its result is returned, exactly as if the call had been
@@ -1180,7 +1195,7 @@ export class McpClient implements IMcpClient {
   }
 
   /**
-   * Settings the server declared for the skills extension, or `undefined` when it did
+   * Settings the server declared for the Skills extension, or `undefined` when it did
    * not declare the extension at all. An empty object means "supported, no optional
    * features", which is why presence and content are distinguished here.
    */
@@ -1245,6 +1260,57 @@ export class McpClient implements IMcpClient {
         originalError: error,
       });
     }
+  }
+
+  /** Refuse event traffic the server has not promised to serve, as for skills above. */
+  private assertEventsAvailable(): void {
+    if (this.getProtocolEra() !== 'modern') {
+      throw new ServerError(eventsUnavailableMessage(this.negotiatedProtocolVersion));
+    }
+    if (!declaredExtensionSettings(this.client.getServerCapabilities(), EVENTS_EXTENSION_KEY)) {
+      throw new ServerError(eventsNotDeclaredMessage());
+    }
+  }
+
+  /** List the event types the server publishes (`events/list`, all pages). */
+  async listEvents(): Promise<EventDescriptor[]> {
+    this.assertEventsAvailable();
+    const events = await this.events.list();
+    this.logger.debug(`Found ${events.length} event types`);
+    return events;
+  }
+
+  /** The events that arrived since a cursor, within the request timeout or until `signal` aborts. */
+  async pollEvents(
+    request: EventsRequest & { wait?: boolean },
+    signal?: AbortSignal
+  ): Promise<PollEventsOutcome> {
+    this.assertEventsAvailable();
+    const outcome = await this.events.poll(request, this.getRequestOptions().timeout, signal);
+    this.logger.debug(`Got ${outcome.events.length} ${request.name} events`);
+    return outcome;
+  }
+
+  /** Report events as they arrive, until `signal` aborts. */
+  async streamEvents(
+    request: EventsRequest,
+    onUpdate: (update: EventStreamUpdate) => void | Promise<void>,
+    signal: AbortSignal
+  ): Promise<void> {
+    this.assertEventsAvailable();
+    await this.events.stream(request, onUpdate, signal);
+  }
+
+  /** Have the server send events to a webhook (`events/subscribe`). */
+  async subscribeEvents(request: SubscribeEventsRequest): Promise<SubscribeEventsResult> {
+    this.assertEventsAvailable();
+    return await this.events.subscribe(request);
+  }
+
+  /** Remove a webhook subscription (`events/unsubscribe`). */
+  async unsubscribeEvents(target: WebhookTarget): Promise<void> {
+    this.assertEventsAvailable();
+    await this.events.unsubscribe(target);
   }
 
   /**
@@ -1422,7 +1488,7 @@ export class McpClient implements IMcpClient {
   // -----------------------------------------------------------------------------------
 
   /**
-   * Settings the server declared for the tasks extension, or `undefined` when it did not
+   * Settings the server declared for the Tasks extension, or `undefined` when it did not
    * declare it (the declaration carries no settings today, so the object is `{}`).
    */
   private getTasksExtension(): Record<string, unknown> | undefined {
@@ -1431,7 +1497,7 @@ export class McpClient implements IMcpClient {
 
   /**
    * Whether `tools/call` can run as a task on this connection: on 2025-11-25 the server
-   * must advertise `tasks.requests.tools.call`; on 2026-07-28 it must declare the tasks
+   * must advertise `tasks.requests.tools.call`; on 2026-07-28 it must declare the Tasks
    * extension (and then decides per call whether to actually create one).
    */
   supportsTasksForToolCall(): boolean {
