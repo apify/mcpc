@@ -1035,7 +1035,7 @@ Where `mcpc` stands on each part of the MCP specification:
 | 📦 [**Resources**](#resources)                       | ✅ Supported (incl. subscriptions and list changed notifications) |
 | 🧠 [**Skills**](#skills)                             | ✅ Supported (Skills extension, 2026-07-28 servers)              |
 | 📡 [**Events**](#events)                             | ✅ Supported (Events extension, 2026-07-28 servers)              |
-| 📝 [**Logging**](#server-logs)                       | ⚠️ Deprecated (removed by MCP 2026-07-28)                         |
+| 📝 [**Logging**](#server-logs)                       | ✅ Supported (2025-11-25 and older servers only)                  |
 | 🔔 [**Notifications**](#list-change-notifications)   | ✅ Supported                                                       |
 | 📄 [**Pagination**](#pagination)                     | ✅ Supported                                                       |
 | 🏓 [**Ping**](#ping)                                 | ✅ Supported                                                       |
