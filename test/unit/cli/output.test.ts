@@ -1510,7 +1510,7 @@ describe('formatServerDetails', () => {
     expect(output).toContain('prompts-get');
   });
 
-  it('surfaces the skills extension when a modern connection declares it', () => {
+  it('surfaces the Skills extension when a modern connection declares it', () => {
     const details: ServerDetails = {
       protocolVersion: '2026-07-28',
       capabilities: {
@@ -1522,7 +1522,7 @@ describe('formatServerDetails', () => {
 
     const output = formatServerDetails(details, '@skills');
 
-    expect(output).toContain('* skills');
+    expect(output).toContain('* Skills');
     expect(output).toContain('mcpc @skills skills-list');
     expect(output).toContain('mcpc @skills skills-get');
     // directoryRead defaults to false, so the directory command stays hidden
@@ -1541,7 +1541,7 @@ describe('formatServerDetails', () => {
 
     const output = formatServerDetails(details, '@skills');
 
-    expect(output).toContain('skills (with directory reads)');
+    expect(output).toContain('Skills (with directory reads)');
     expect(output).toContain('mcpc @skills resources-directory-read <uri>');
   });
 
@@ -1562,8 +1562,8 @@ describe('formatServerDetails', () => {
 
     const output = formatServerDetails(details, '@skills');
 
-    expect(output.match(/^\* skills/gm)).toHaveLength(1);
-    expect(output).toContain('skills (with directory reads)');
+    expect(output.match(/^\* Skills/gm)).toHaveLength(1);
+    expect(output).toContain('Skills (with directory reads)');
     // The other declaration still goes through the generic list
     expect(output).toContain('com.example/widgets (unknown extension)');
   });
@@ -1582,7 +1582,7 @@ describe('formatServerDetails', () => {
 
     const output = formatServerDetails(details, '@legacy');
 
-    expect(output).toContain('skills (not usable on MCP 2025-11-25)');
+    expect(output).toContain('Skills (not usable on MCP 2025-11-25)');
     expect(output).not.toContain('skills-list');
   });
 
@@ -3108,7 +3108,7 @@ describe('formatCallToolResultHuman', () => {
   });
 });
 
-describe('formatServerDetails with the tasks extension', () => {
+describe('formatServerDetails with the Tasks extension', () => {
   it('lists the extension and offers the task commands on a 2026-07-28 connection', () => {
     const details: ServerDetails = {
       protocolVersion: '2026-07-28',
@@ -3122,7 +3122,7 @@ describe('formatServerDetails with the tasks extension', () => {
 
     const output = formatServerDetails(details, '@modern');
 
-    expect(output).toContain('* tasks (extension)');
+    expect(output).toContain('* Tasks (extension)');
     expect(output).not.toContain('not usable on MCP');
     expect(output).toContain('mcpc @modern tasks-list');
     expect(output).toContain('mcpc @modern tasks-result <taskId>');
@@ -3141,10 +3141,10 @@ describe('formatServerDetails with the tasks extension', () => {
     const output = formatServerDetails(details, '@legacy');
 
     // The core `tasks` capability is what task commands need there, and it is absent
-    expect(output).toContain('tasks (extension, not usable on MCP 2025-11-25)');
+    expect(output).toContain('Tasks (extension, not usable on MCP 2025-11-25)');
     expect(output).not.toContain('mcpc @legacy tasks-list');
     // Rendered once, not again as a generic extension line
-    expect(output.match(/\* tasks/g)).toHaveLength(1);
+    expect(output.match(/\* Tasks/g)).toHaveLength(1);
   });
 });
 

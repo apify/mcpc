@@ -14,7 +14,7 @@ start_test_server WITH_SKILLS=true
 
 SESSION=$(session_name "skills-legacy")
 
-test_case "setup: connect to a 2025-era server declaring the skills extension"
+test_case "setup: connect to a 2025-era server declaring the Skills extension"
 run_mcpc connect "$TEST_SERVER_URL" "$SESSION" --header "X-Test: true"
 assert_success
 _SESSIONS_CREATED+=("$SESSION")

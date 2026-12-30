@@ -47,7 +47,7 @@ export function isSupportedProtocolVersion(version: string): boolean {
 }
 
 /**
- * Explain that a 2026-07-28 server never declared the tasks extension. On that protocol
+ * Explain that a 2026-07-28 server never declared the Tasks extension. On that protocol
  * generation tasks exist only as the `io.modelcontextprotocol/tasks` extension, and a
  * server that does not declare it serves no `tasks/*` request and never hands out a task,
  * so mcpc says so instead of firing requests the server has no obligation to recognize.
@@ -84,7 +84,7 @@ export function tasksUnsupportedByServerMessage(): string {
 }
 
 /**
- * Explain that the 2026-07-28 tasks extension has no `tasks/list`: a client only knows
+ * Explain that the 2026-07-28 Tasks extension has no `tasks/list`: a client only knows
  * the tasks it created. mcpc tracks those per session, which is what `tasks-list` shows
  * there — this message is for the raw protocol path that cannot fall back to that record.
  *

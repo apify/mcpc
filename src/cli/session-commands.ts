@@ -40,7 +40,7 @@ export function isSessionCommandSupported(
     case 'resources-unsubscribe':
       return !!capabilities?.resources?.subscribe;
 
-    // The skills extension is specified against 2026-07-28 and later only; directory
+    // The Skills extension is specified against 2026-07-28 and later only; directory
     // reads need its optional setting on top of the declaration.
     case 'skills-list':
     case 'skills-get':
@@ -68,7 +68,7 @@ export function isSessionCommandSupported(
       return !!capabilities?.completions;
 
     // Each era spells task support its own way: the 2025 `tasks` capability, or the
-    // 2026-07-28 tasks extension
+    // 2026-07-28 Tasks extension
     case 'tasks-list':
     case 'tasks-get':
     case 'tasks-result':
