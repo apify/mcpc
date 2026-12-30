@@ -526,9 +526,9 @@ describe('extractOptions', () => {
     expect(result).toEqual({ json: false, verbose: false });
   });
 
-  it('should handle timeout at end of args', () => {
+  it('should treat a missing timeout value as invalid', () => {
     const result = extractOptions(['--json', '--timeout']);
-    expect(result).toEqual({ json: true, verbose: false });
+    expect(result.timeoutSecs).toBeNaN();
   });
 
   it('should parse timeout as integer', () => {

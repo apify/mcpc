@@ -44,6 +44,14 @@ export const SKILLS_EXTENSION_KEY = 'io.modelcontextprotocol/skills';
 export const TASKS_EXTENSION_KEY = 'io.modelcontextprotocol/tasks';
 
 /**
+ * Events (SEP-3415) — event types a server publishes, and their occurrences: listed with
+ * `events/list`, delivered by `events/poll`, `events/stream` or a webhook.
+ *
+ * Spec: https://github.com/modelcontextprotocol/ext-events
+ */
+export const EVENTS_EXTENSION_KEY = 'io.modelcontextprotocol/events';
+
+/**
  * Whether mcpc implements an extension:
  *
  * - `full` — the extension works end to end; `note` says through which commands.
@@ -68,13 +76,18 @@ export interface McpExtension {
    * Whether mcpc declares the extension in its own client capabilities.
    *
    * Only extensions whose specification defines a *client-side* declaration belong here.
-   * The skills extension, for instance, is declared by servers only — a client issues
+   * The Skills extension, for instance, is declared by servers only — a client issues
    * `skills/list` and `skills/get` once it sees that declaration — so a client-side claim
-   * would be invented, not reported, however completely mcpc implements it. The tasks
+   * would be invented, not reported, however completely mcpc implements it. The Tasks
    * extension is the opposite case: a server may only hand a task to a client that
    * declared it on that very request, so mcpc declares it everywhere.
    */
   declaredByClient: boolean;
+  /**
+   * Set when the SDK declares the extension itself, because mcpc runs the SDK's
+   * implementation of it. Declaring it a second time is an error in the SDK.
+   */
+  declaredBySdk?: true;
 }
 
 /**
@@ -106,17 +119,25 @@ export const MCP_EXTENSIONS: readonly McpExtension[] = [
   },
   {
     id: SKILLS_EXTENSION_KEY,
-    label: 'skills',
+    label: 'Skills',
     support: 'full',
     note: 'mcpc @session skills-list / skills-get / resources-directory-read, on MCP 2026-07-28 connections',
     declaredByClient: false,
   },
   {
     id: TASKS_EXTENSION_KEY,
-    label: 'tasks',
+    label: 'Tasks',
     support: 'full',
     note: 'mcpc @session tools-call --task/--detach and tasks-get / tasks-result / tasks-cancel (tasks-list shows the tasks this session created), on MCP 2026-07-28 connections',
     declaredByClient: true,
+  },
+  {
+    id: EVENTS_EXTENSION_KEY,
+    label: 'Events',
+    support: 'full',
+    note: 'mcpc @session events-list / events-get / events-poll / events-stream / events-subscribe / events-unsubscribe, on MCP 2026-07-28 connections',
+    declaredByClient: true,
+    declaredBySdk: true,
   },
 ];
 
@@ -152,13 +173,14 @@ export function declaredExtensionSettings(
  * Declared unconditionally, because the map reports what this client *can* do, not what
  * the current connection happens to be doing — a server can only offer an extension to a
  * client it knows supports it, mcpc's auth grants are chosen at `login` time, long before
- * any request goes out, and a task may only be handed to a client that declared the tasks
+ * any request goes out, and a task may only be handed to a client that declared the Tasks
  * extension on that request. None of the three defines settings, so each maps to `{}`.
+ * Extensions the SDK declares on its own (Events) are left out here.
  */
 export function clientExtensionDeclarations(): Record<string, Record<string, never>> {
   const declarations: Record<string, Record<string, never>> = {};
   for (const extension of MCP_EXTENSIONS) {
-    if (extension.declaredByClient) declarations[extension.id] = {};
+    if (extension.declaredByClient && !extension.declaredBySdk) declarations[extension.id] = {};
   }
   return declarations;
 }

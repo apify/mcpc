@@ -9,11 +9,10 @@ import {
   followLog,
   getBridgeLogPath,
   listLogFiles,
-  parseDurationMillis,
   parseLogLine,
   parseLogLines,
   readRecentLogLines,
-  resolveSince,
+  parseIsoTimestamp,
 } from '../../../src/lib/log-reader';
 
 describe('parseLogLine', () => {
@@ -117,61 +116,20 @@ describe('parseLogLines (folding)', () => {
   });
 });
 
-describe('parseDurationMillis', () => {
-  it('parses common shortforms', () => {
-    expect(parseDurationMillis('30s')).toBe(30 * 1000);
-    expect(parseDurationMillis('5m')).toBe(5 * 60 * 1000);
-    expect(parseDurationMillis('2h')).toBe(2 * 60 * 60 * 1000);
-    expect(parseDurationMillis('1d')).toBe(24 * 60 * 60 * 1000);
-    expect(parseDurationMillis('1w')).toBe(7 * 24 * 60 * 60 * 1000);
-  });
-
-  it('parses long unit names', () => {
-    expect(parseDurationMillis('30sec')).toBe(30 * 1000);
-    expect(parseDurationMillis('5mins')).toBe(5 * 60 * 1000);
-    expect(parseDurationMillis('2hrs')).toBe(2 * 60 * 60 * 1000);
-    expect(parseDurationMillis('3days')).toBe(3 * 24 * 60 * 60 * 1000);
-    expect(parseDurationMillis('2wks')).toBe(2 * 7 * 24 * 60 * 60 * 1000);
-  });
-
-  it('is case-insensitive and tolerant of whitespace', () => {
-    expect(parseDurationMillis('30S')).toBe(30 * 1000);
-    expect(parseDurationMillis('  5m  ')).toBe(5 * 60 * 1000);
-  });
-
-  it('returns null for garbage', () => {
-    expect(parseDurationMillis('1y')).toBeNull(); // years not supported
-    expect(parseDurationMillis('abc')).toBeNull();
-    expect(parseDurationMillis('')).toBeNull();
-    expect(parseDurationMillis('m5')).toBeNull(); // wrong order
-    expect(parseDurationMillis('5')).toBeNull(); // missing unit
-    expect(parseDurationMillis('-5m')).toBeNull(); // negative not supported
-  });
-});
-
-describe('resolveSince', () => {
-  it('treats durations as relative to now', () => {
-    const now = Date.now();
-    const d = resolveSince('1h');
-    expect(d).not.toBeNull();
-    const diff = now - d!.getTime();
-    expect(diff).toBeGreaterThanOrEqual(60 * 60 * 1000 - 1000);
-    expect(diff).toBeLessThanOrEqual(60 * 60 * 1000 + 1000);
-  });
-
+describe('parseIsoTimestamp', () => {
   it('parses ISO 8601 timestamps', () => {
-    const d = resolveSince('2026-04-28T12:00:00Z');
+    const d = parseIsoTimestamp('2026-04-28T12:00:00Z');
     expect(d?.toISOString()).toBe('2026-04-28T12:00:00.000Z');
   });
 
   it('parses ISO 8601 with milliseconds', () => {
-    const d = resolveSince('2026-04-28T12:00:00.500Z');
+    const d = parseIsoTimestamp('2026-04-28T12:00:00.500Z');
     expect(d?.toISOString()).toBe('2026-04-28T12:00:00.500Z');
   });
 
   it('returns null for invalid input', () => {
-    expect(resolveSince('not a date')).toBeNull();
-    expect(resolveSince('')).toBeNull();
+    expect(parseIsoTimestamp('not a date')).toBeNull();
+    expect(parseIsoTimestamp('')).toBeNull();
   });
 
   it.each([
@@ -189,17 +147,17 @@ describe('resolveSince', () => {
     '2026-11-25/10:00:00',
     '2026-11-25 10:00:00 (comment)',
   ])('rejects non-ISO date-like input %j', (input) => {
-    expect(resolveSince(input)).toBeNull();
+    expect(parseIsoTimestamp(input)).toBeNull();
   });
 
   it('accepts ISO 8601 calendar date forms', () => {
     expect({
-      offset: resolveSince('2026-11-25T10:00:00+02:00')?.toISOString(),
-      spaceOffset: resolveSince('2026-11-25 10:00:00+02:00')?.toISOString(),
-      fractional: resolveSince('2026-11-25T10:00:00.500Z')?.toISOString(),
-      compactOffset: resolveSince('2026-11-25T10:00:00+0200')?.toISOString(),
-      date: resolveSince('2026-11-25')?.toISOString(),
-      month: resolveSince('2026-11')?.toISOString(),
+      offset: parseIsoTimestamp('2026-11-25T10:00:00+02:00')?.toISOString(),
+      spaceOffset: parseIsoTimestamp('2026-11-25 10:00:00+02:00')?.toISOString(),
+      fractional: parseIsoTimestamp('2026-11-25T10:00:00.500Z')?.toISOString(),
+      compactOffset: parseIsoTimestamp('2026-11-25T10:00:00+0200')?.toISOString(),
+      date: parseIsoTimestamp('2026-11-25')?.toISOString(),
+      month: parseIsoTimestamp('2026-11')?.toISOString(),
     }).toEqual({
       offset: '2026-11-25T08:00:00.000Z',
       spaceOffset: '2026-11-25T08:00:00.000Z',

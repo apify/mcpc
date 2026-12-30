@@ -77,7 +77,18 @@ import { createIdJagProvider } from '../lib/auth/id-jag.js';
 import type { Tool, Resource, Prompt } from '@modelcontextprotocol/client';
 import { ResourceSyncManager } from './resource-sync.js';
 import { isModernProtocolVersion } from '../core/protocol.js';
-import type { AnyTask, DetachedToolCall, TaskUpdate, TasksPage } from '../lib/types.js';
+import type {
+  AnyTask,
+  DetachedToolCall,
+  EventsRequest,
+  EventSubscriptionEntry,
+  SubscribeEventsRequest,
+  WebhookTarget,
+  TaskUpdate,
+  TasksPage,
+} from '../lib/types.js';
+import { once } from 'events';
+import { isDeepStrictEqual } from 'util';
 import { createRequire } from 'module';
 const { version: mcpcVersion } = createRequire(import.meta.url)('../../package.json') as {
   version: string;
@@ -1801,6 +1812,50 @@ class BridgeProcess {
           break;
         }
 
+        case 'listEvents':
+          result = await this.client.listEvents();
+          break;
+
+        case 'pollEvents': {
+          const { client } = this;
+          const params = message.params as EventsRequest & { wait?: boolean };
+          result = await this.whileConnected(socket, (signal) => client.pollEvents(params, signal));
+          break;
+        }
+
+        case 'streamEvents':
+          await this.streamEvents(this.client, socket, message);
+          break;
+
+        case 'subscribeEvents': {
+          const params = message.params as SubscribeEventsRequest;
+          const subscribed = await this.client.subscribeEvents(params);
+          await this.recordEventSubscription(params, {
+            id: subscribed.id,
+            subscribedAt: new Date().toISOString(),
+            refreshBefore: subscribed.refreshBefore,
+          });
+          result = subscribed;
+          break;
+        }
+
+        case 'unsubscribeEvents': {
+          const params = message.params as WebhookTarget;
+          try {
+            await this.client.unsubscribeEvents(params);
+          } catch (error) {
+            const isGone =
+              error instanceof ServerError &&
+              (error.details as { subscriptionNotFound?: boolean } | undefined)
+                ?.subscriptionNotFound;
+            if (isGone) await this.recordEventSubscription(params);
+            throw error;
+          }
+          await this.recordEventSubscription(params);
+          result = null;
+          break;
+        }
+
         case 'readResourceDirectory': {
           const params = message.params as { uri: string; cursor?: string };
           result = await this.client.readResourceDirectory(params.uri, params.cursor);
@@ -1837,7 +1892,7 @@ class BridgeProcess {
 
         case 'listTasks': {
           const cursor = message.params as string | undefined;
-          // The 2026-07-28 tasks extension has no tasks/list: a client can only follow the
+          // The 2026-07-28 Tasks extension has no tasks/list: a client can only follow the
           // tasks it created, which is exactly the record this bridge keeps.
           result = this.tracksTasksLocally()
             ? await this.listTrackedTasks()
@@ -1911,12 +1966,80 @@ class BridgeProcess {
     }
   }
 
+  /** Run `operation` with a signal that aborts when the CLI on `socket` goes away. */
+  private async whileConnected<T>(
+    socket: Socket,
+    operation: (signal: AbortSignal) => Promise<T>
+  ): Promise<T> {
+    const disconnected = new AbortController();
+    const abort = (): void => disconnected.abort();
+    if (socket.destroyed) abort();
+    socket.once('close', abort);
+    try {
+      return await operation(disconnected.signal);
+    } finally {
+      socket.removeListener('close', abort);
+    }
+  }
+
+  /**
+   * Pass events on to the CLI until it disconnects, which is how it stops a stream, or the
+   * server ends the subscription, which is an error.
+   */
+  private async streamEvents(
+    client: McpClient,
+    socket: Socket,
+    message: IpcMessage
+  ): Promise<void> {
+    const { id } = message;
+    if (!id) throw new ClientError('Missing id in streamEvents request');
+
+    await this.whileConnected(socket, (signal) =>
+      client.streamEvents(
+        message.params as EventsRequest,
+        async (streamUpdate) => {
+          if (signal.aborted) return;
+          this.sendResponse(socket, { type: 'stream-update', id, streamUpdate });
+          // Let a slow reader hold back the server instead of filling this process's memory
+          if (socket.writableNeedDrain) await once(socket, 'drain', { signal }).catch(() => {});
+        },
+        signal
+      )
+    );
+    logger.debug('Event stream stopped, the CLI disconnected');
+  }
+
+  /**
+   * Replace what the session remembers about a webhook subscription, or forget it when there
+   * is no `state`. A failure to do so must not make a completed request look failed.
+   */
+  private async recordEventSubscription(
+    { name, arguments: args, url }: WebhookTarget,
+    state?: Omit<EventSubscriptionEntry, keyof WebhookTarget>
+  ): Promise<void> {
+    const target: WebhookTarget = { name, ...(args && { arguments: args }), url };
+    const isSame = (entry: EventSubscriptionEntry): boolean =>
+      entry.name === name &&
+      entry.url === url &&
+      isDeepStrictEqual(entry.arguments ?? {}, args ?? {});
+    try {
+      await modifySession(this.options.sessionName, (session) => ({
+        eventSubscriptions: [
+          ...(session.eventSubscriptions ?? []).filter((entry) => !isSame(entry)),
+          ...(state ? [{ ...target, ...state }] : []),
+        ],
+      }));
+    } catch (error) {
+      logger.warn(`Failed to record the subscription to ${name} events:`, error);
+    }
+  }
+
   // --- Task record (stored in sessions.json) ---
   //
   // Every task this session creates is recorded when it is created. On 2025-11-25
   // connections the record exists for crash recovery only: the server's `tasks/list` is
   // the listing, so an entry is dropped once its result has been delivered. On 2026-07-28
-  // connections the tasks extension has no listing — a client can only follow the tasks
+  // connections the Tasks extension has no listing — a client can only follow the tasks
   // it created — so the record is also what `tasks-list` shows there, and entries stay
   // until the server no longer knows the task (`listTrackedTasks` prunes those).
 
