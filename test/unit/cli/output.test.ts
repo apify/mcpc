@@ -2009,6 +2009,20 @@ describe('formatPrompts', () => {
     // Should have detailed sections
     expect(output).toContain('Prompt:');
   });
+
+  it('should be used for a prompt list whose first prompt has no arguments', () => {
+    const prompts: Prompt[] = [
+      { name: 'farewell', description: 'Generate a farewell' },
+      { name: 'greeting', arguments: [{ name: 'name', required: true }] },
+    ];
+
+    const output = formatOutput(prompts, 'human');
+
+    expect(output).toContain('Prompts (2):');
+    expect(output).toContain('* `farewell`');
+    expect(output).toContain('(no arguments)');
+    expect(output).toContain('`name`: string [required]');
+  });
 });
 
 describe('formatPromptDetail', () => {
