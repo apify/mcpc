@@ -15,10 +15,22 @@
 source "$(dirname "$0")/../../lib/framework.sh"
 test_init "auth/oauth-flow" --isolated
 
-# Windows opens the browser through rundll32 (a system DLL call), which a script on PATH
-# cannot stand in for.
+# A script on PATH cannot stand in for Windows' rundll32. Node can deny the
+# launch altogether, so we can still exercise the manual paste path there.
 if is_windows; then
-  skip_suite "the browser launcher cannot be replaced on Windows"
+  if [[ "${E2E_RUNTIME:-node}" != node ]]; then
+    skip_suite "the Windows paste tests require Node's permission model"
+  fi
+
+  cd "$PROJECT_ROOT"
+  test_case "login falls back to a pasted callback URL when no browser opens"
+  node --import tsx test/e2e/suites/auth/oauth-paste.ts pasted
+  test_pass
+
+  test_case "pasted URL from another login is rejected"
+  node --import tsx test/e2e/suites/auth/oauth-paste.ts forged
+  test_pass
+  test_done
 fi
 
 start_test_server WITH_OAUTH=true OAUTH_AUTH_CODE=true
@@ -207,6 +219,72 @@ assert_success
 test_pass
 
 # =============================================================================
+# Two profiles on the same server
+# =============================================================================
+
+oauth_config "accessTokenTtlSecs=3600&clearLog"
+WORK_SESSION=$(session_name "work")
+# Trade the other session's two-second token for a lasting one, so that its keepalive does
+# not add a refresh to the ones counted below
+run_mcpc "$SESSION" tools-call echo message:=lasting-token
+
+test_case "revoked refresh token fails one profile's session and leaves the other alone"
+login --profile work
+assert_success
+# Every login registers its own client, which is how the server tells the profiles apart
+work_client=$(oauth_log | jq -r '[.[] | select(.endpoint == "authorize")][-1].params.client_id')
+assert_not_empty "$work_client"
+run_mcpc connect "$TEST_SERVER_URL" "$WORK_SESSION" --profile work
+assert_success
+_SESSIONS_CREATED+=("$WORK_SESSION")
+run_mcpc "$WORK_SESSION" tools-call echo message:=work
+assert_success
+
+oauth_config "revokeClient=$work_client&clearLog"
+run_mcpc "$WORK_SESSION" tools-call echo message:=revoked
+assert_failure
+assert_contains "$STDERR" "Refresh token is invalid or expired"
+assert_contains "$STDERR" "mcpc login"
+assert_eq "$(token_requests refresh_token)" "1" "a refused refresh token should be tried once"
+run_mcpc "$SESSION" tools-call echo message:=other-profile
+assert_success
+assert_contains "$STDOUT" "other-profile"
+test_pass
+
+test_case "logging in again recovers the session with the revoked tokens"
+login --profile work
+assert_success
+run_mcpc "$WORK_SESSION" restart
+assert_success
+run_mcpc "$WORK_SESSION" tools-call echo message:=recovered
+assert_success
+assert_contains "$STDOUT" "recovered"
+run_mcpc "$WORK_SESSION" close
+assert_success
+test_pass
+
+# The same host serves a second protected resource at /mcp. Profiles are stored per host, so
+# mcpc finds the profile for both, but its token is only good for the resource it names.
+test_case "token issued for one resource is refused at another on the same host"
+run_mcpc login "$TEST_SERVER_URL/mcp" --profile path </dev/null
+assert_success
+assert_eq "$(profile_field path .oauthResource)" "$TEST_SERVER_URL/mcp"
+PATH_SESSION=$(session_name "path")
+run_mcpc connect "$TEST_SERVER_URL/mcp" "$PATH_SESSION" --profile path
+assert_success
+_SESSIONS_CREATED+=("$PATH_SESSION")
+run_mcpc "$PATH_SESSION" tools-call echo message:=own-resource
+assert_success
+assert_contains "$STDOUT" "own-resource"
+run_mcpc "$PATH_SESSION" close
+assert_success
+run_mcpc connect "$TEST_SERVER_URL" "$(session_name "cross")" --profile path
+assert_failure
+assert_exit_code 4
+assert_contains "$STDERR" "mcpc login"
+test_pass
+
+# =============================================================================
 # Callbacks that do not belong to the login
 # =============================================================================
 
@@ -231,6 +309,18 @@ assert_success
 run_mcpc "$SESSION" tools-call echo message:=still-works
 assert_success
 assert_contains "$STDOUT" "still-works"
+test_pass
+
+# RFC 9207: a callback naming another issuer may carry a code from a different authorization
+# server (mix-up attack), so it must not be redeemed.
+test_case "callback from another issuer stops the login before the code is redeemed"
+oauth_config "authorize=wrong-issuer&clearLog"
+login --profile mixup
+assert_failure
+assert_contains "$STDERR" "ssuer"
+assert_eq "$(token_requests authorization_code)" "0" "the code must not be redeemed"
+assert_empty "$(profile_field mixup .name)" "no profile should be saved"
+oauth_config "authorize=approve"
 test_pass
 
 # A profile written by mcpc 0.6 or earlier does not say which authorization server issued

@@ -27,16 +27,21 @@ import type {
   TaskStatus,
   CallToolResult,
   ResourceSubscriptionEntry,
+  EventSubscriptionEntry,
   TransportKind,
   Skill,
+  EventDescriptor,
+  EventOccurrence,
 } from '../lib/types.js';
 import { isExtensionTask } from '../lib/types.js';
 import type { DecodedResourceContent } from '../lib/resource-content.js';
 import { extractAllTextContent } from './tool-result.js';
+import { isSessionCommandSupported } from './session-commands.js';
 import { getSession } from '../lib/sessions.js';
 import { quoteShellArg } from '../lib/utils.js';
 export { quoteShellArg };
 import { getBridgeLogPath } from '../lib/log-reader.js';
+import { RpcError } from '../lib/errors.js';
 import { formatHostPort } from '../lib/utils.js';
 import { formatUsdc, usdToAtomic } from '../lib/x402/budget.js';
 import { isModernProtocolVersion, SERVER_INFO_META_KEY } from '../core/protocol.js';
@@ -45,6 +50,7 @@ import {
   declaredExtensionSettings,
   SKILLS_EXTENSION_KEY,
   TASKS_EXTENSION_KEY,
+  EVENTS_EXTENSION_KEY,
 } from '../core/extensions.js';
 
 // Re-export for external use
@@ -229,7 +235,8 @@ export function formatHuman(data: unknown, options?: FormatOptions): string {
       if ('uri' in first) {
         return formatResources(data as Resource[]);
       }
-      if ('name' in first && 'arguments' in first) {
+      // Prompts come last: `arguments` is optional, so only `name` identifies them
+      if ('name' in first) {
         return formatPrompts(data as Prompt[]);
       }
     }
@@ -737,22 +744,41 @@ function resolveLocalRef(
 }
 
 /**
- * Wrap a JSON-stringified example value in single quotes if it contains
- * characters that would be mangled by a POSIX shell (double quotes, brackets,
- * braces, spaces, etc.). This ensures the "Call example" line can be
- * copy-pasted into a shell verbatim and still round-trip through the parser.
+ * Quote one shell word for a command mcpc suggests, so that it can be copy-pasted into a
+ * POSIX shell verbatim and still round-trip through the parser.
  *
  * Without this, values like `["markdown"]` lose their inner quotes to shell
  * word-splitting and reach mcpc as `[markdown]`, which is not valid JSON.
  */
-function shellSafeExampleValue(jsonValue: string): string {
+export function shellQuote(word: string): string {
   // Numbers, booleans, null, and simple identifier-like tokens are safe as-is.
-  if (/^[a-zA-Z0-9_.+-]+$/.test(jsonValue)) {
-    return jsonValue;
+  if (/^[a-zA-Z0-9_.+:=/-]+$/.test(word)) {
+    return word;
   }
   // Single-quote the value, escaping any embedded single quotes using the
   // POSIX-portable `'\''` trick.
-  return `'${jsonValue.replace(/'/g, `'\\''`)}'`;
+  return `'${word.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * Example `key:=value` arguments for an input schema: all required ones, then optional
+ * ones up to 3 in total. Empty when the schema has no properties.
+ */
+function exampleArgs(schema: Record<string, unknown> | undefined): string[] {
+  const properties = schema?.properties as Record<string, Record<string, unknown>> | undefined;
+  if (!properties) return [];
+
+  const requiredNames = (schema?.required as string[]) || [];
+  const allNames = Object.keys(properties);
+  const optionalNames = allNames.filter((n) => !requiredNames.includes(n));
+  const params = allNames.filter((n) => requiredNames.includes(n));
+
+  const MAX_EXAMPLE_PARAMS = 3;
+  params.push(...optionalNames.slice(0, Math.max(0, MAX_EXAMPLE_PARAMS - params.length)));
+
+  return params.map(
+    (name) => `${name}:=${shellQuote(exampleValue(properties[name] ?? {}, schema))}`
+  );
 }
 
 /**
@@ -760,8 +786,6 @@ function shellSafeExampleValue(jsonValue: string): string {
  * Shows required params first, then fills with optional params up to 3 total.
  */
 export function formatToolCallExample(tool: Tool, sessionName?: string): string | null {
-  const schema = tool.inputSchema as Record<string, unknown> | undefined;
-  const properties = schema?.properties as Record<string, Record<string, unknown>> | undefined;
   const session = sessionName || '<@session>';
 
   // Build --task flag based on task support
@@ -769,33 +793,9 @@ export function formatToolCallExample(tool: Tool, sessionName?: string): string 
   const taskFlag =
     taskSupport === 'required' ? ' --task' : taskSupport === 'optional' ? ' [--task]' : '';
 
+  const args = exampleArgs(tool.inputSchema).map((arg) => ` ${arg}`);
+  const cmd = `mcpc ${session} tools-call ${tool.name}${args.join('')}${taskFlag}`;
   const bullet = chalk.dim('*');
-
-  if (!properties || Object.keys(properties).length === 0) {
-    // Tool takes no arguments — still show the simple call
-    const cmd = `mcpc ${session} tools-call ${tool.name}${taskFlag}`;
-    return `${chalk.bold('Call example:')}\n${bullet} ${grayBacktick()}${theme.cyan(cmd)}${grayBacktick()}`;
-  }
-
-  const requiredNames = (schema?.required as string[]) || [];
-  const allNames = Object.keys(properties);
-  const requiredInOrder = allNames.filter((n) => requiredNames.includes(n));
-  const optionalInOrder = allNames.filter((n) => !requiredNames.includes(n));
-
-  // Pick params: all required, then fill optional up to 3 total
-  const MAX_EXAMPLE_PARAMS = 3;
-  const params: string[] = [...requiredInOrder];
-  if (params.length < MAX_EXAMPLE_PARAMS) {
-    const remaining = MAX_EXAMPLE_PARAMS - params.length;
-    params.push(...optionalInOrder.slice(0, remaining));
-  }
-
-  const argParts = params.map((name) => {
-    const val = shellSafeExampleValue(exampleValue(properties[name] ?? {}, schema));
-    return `${name}:=${val}`;
-  });
-
-  const cmd = `mcpc ${session} tools-call ${tool.name} ${argParts.join(' ')}${taskFlag}`;
   return `${chalk.bold('Call example:')}\n${bullet} ${grayBacktick()}${theme.cyan(cmd)}${grayBacktick()}`;
 }
 
@@ -1013,6 +1013,120 @@ function formatManifestSummary(skill: Skill): string {
   const count = skill.resources.length;
   const bytes = skill.resources.reduce((total, file) => total + file.size, 0);
   return `${count} ${count === 1 ? 'file' : 'files'}, ${formatByteSize(bytes)}`;
+}
+
+/** `* `name (args)`` line for an event type, marked when the server can send it to a webhook. */
+function formatEventTypeLine(event: EventDescriptor): string {
+  const isWebhookOnly = event.delivery.every((mode) => mode === 'webhook');
+  const mark = isWebhookOnly
+    ? '[webhook only]'
+    : event.delivery.includes('webhook')
+      ? '[webhook]'
+      : undefined;
+  const suffix = mark ? ` ${chalk.gray(mark)}` : '';
+  const params = formatToolParamsInline(event.inputSchema);
+  return `${chalk.dim('*')} ${grayBacktick()}${theme.cyan(event.name)} ${params}${grayBacktick()}${suffix}`;
+}
+
+/** Format one event type with its arguments, payload and description. */
+export function formatEventTypeDetail(event: EventDescriptor): string {
+  const lines = [
+    `${chalk.bold('Event:')} ${inBackticks(event.name)}`,
+    '',
+    chalk.bold('Input:'),
+    ...formatSimplifiedArgs(event.inputSchema),
+    '',
+    chalk.bold('Payload:'),
+    ...formatSimplifiedArgs(event.payloadSchema),
+  ];
+  if (event.description) {
+    lines.push('', chalk.bold('Description:'));
+    lines.push(chalk.gray('````'), event.description, chalk.gray('````'));
+  }
+  return lines.join('\n');
+}
+
+/** Example commands that get events of one type. */
+export function formatEventExamples(event: EventDescriptor, sessionName: string): string {
+  const name = shellQuote(event.name);
+  const args = exampleArgs(event.inputSchema);
+  const commands: string[] = [];
+  if (event.delivery.some((mode) => mode !== 'webhook')) {
+    commands.push(['events-stream', name, ...args].join(' '));
+    commands.push(['events-poll', name, ...args].join(' '));
+  }
+  if (event.delivery.includes('webhook')) {
+    const url = 'https://example.com/hook';
+    commands.push(['events-subscribe', name, url, ...args, '--secret "$WEBHOOK_SECRET"'].join(' '));
+  }
+  return [
+    chalk.bold('Examples:'),
+    ...commands.map(
+      (command) => `${chalk.dim('*')} ${inBackticks(`mcpc ${sessionName} ${command}`)}`
+    ),
+  ].join('\n');
+}
+
+/** Format the `events/list` result: one line per event type, or all details with `full`. */
+export function formatEventTypes(events: EventDescriptor[], options?: FormatOptions): string {
+  if (events.length === 0) return chalk.gray('(no events)');
+
+  const lines = [chalk.bold(`Events (${events.length}):`), ...events.map(formatEventTypeLine)];
+  if (options?.full) {
+    for (const event of events) {
+      lines.push('', chalk.dim('---'), formatEventTypeDetail(event));
+    }
+  } else {
+    const session = options?.sessionName ?? '<@session>';
+    lines.push(
+      '',
+      `To see an event's arguments and payload, run: \`mcpc ${session} events-get <name>\``
+    );
+  }
+  return lines.join('\n');
+}
+
+/** `key:=value` as it would be typed in a command, quoted for the shell. */
+function formatArgPair([key, value]: [string, unknown]): string {
+  // Text that reads as JSON (`"5"`) needs its quotes to stay text
+  const isPlainText = typeof value === 'string' && !isJson(value);
+  return shellQuote(`${key}:=${isPlainText ? value : JSON.stringify(value)}`);
+}
+
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** When a webhook subscription ends: `expires in 5m`, `expired 2h ago` or `never expires`. */
+export function formatExpiry(refreshBefore: string | null): string {
+  if (refreshBefore === null) return 'never expires';
+  const leftMillis = Date.parse(refreshBefore) - Date.now();
+  if (Number.isNaN(leftMillis)) return `expires ${refreshBefore}`;
+  if (leftMillis <= 0) return theme.red(`expired ${formatTimeAgo(refreshBefore)}`);
+  const mins = Math.round(leftMillis / 60_000);
+  if (mins < 1) return 'expires in less than a minute';
+  if (mins < 120) return `expires in ${mins}m`;
+  const hours = Math.round(mins / 60);
+  return hours < 48 ? `expires in ${hours}h` : `expires in ${Math.round(hours / 24)} days`;
+}
+
+/** One received event on one line: local time (with the date unless it is today) and data. */
+export function formatEvent(event: EventOccurrence): string {
+  const at = new Date(event.timestamp);
+  let time = event.timestamp;
+  if (!isNaN(at.getTime())) {
+    const pad = (n: number): string => String(n).padStart(2, '0');
+    time = [at.getHours(), at.getMinutes(), at.getSeconds()].map(pad).join(':');
+    if (at.toDateString() !== new Date().toDateString()) {
+      time = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${time}`;
+    }
+  }
+  return `${chalk.dim(time)}  ${JSON.stringify(event.data)}`;
 }
 
 /**
@@ -1931,6 +2045,7 @@ export function formatJsonError(error: Error, code: number): string {
   return formatJson({
     error: error.message,
     code,
+    ...(error instanceof RpcError && { rpcError: error.rpcError }),
   });
 }
 
@@ -1940,7 +2055,7 @@ function formatTransportKind(transport: TransportKind): string {
 }
 
 /**
- * Settings the server declared for the skills extension, or `undefined` when it did not
+ * Settings the server declared for the Skills extension, or `undefined` when it did not
  * declare it at all (an empty object means "supported, with no optional features").
  */
 function skillsExtensionSettings(
@@ -1951,7 +2066,7 @@ function skillsExtensionSettings(
 
 /**
  * One capability line per extension the server declares, minus the `rendered` ids the
- * caller has already put on the screen itself (skills, which gets a line carrying the
+ * caller has already put on the screen itself (Skills, which gets a line carrying the
  * settings it was declared with).
  *
  * Extensions are opt-in on both sides, so a server declaring one says nothing about what
@@ -2037,16 +2152,24 @@ function formatCapabilityList(
         ? ' (with directory reads)'
         : ''
       : ` ${chalk.gray(`(not usable on MCP ${protocolVersion})`)}`;
-    list.push(`${bullet} skills${note}`);
+    list.push(`${bullet} Skills${note}`);
     rendered.push(SKILLS_EXTENSION_KEY);
   }
 
-  // The tasks extension is likewise a 2026-07-28 thing: on a modern connection the
+  // The Tasks extension is likewise a 2026-07-28 thing: on a modern connection the
   // generic extension line below says it all, while a 2025-era server declaring it gets
-  // the same out-of-era note as skills (its tasks run through the core protocol there).
+  // the same out-of-era note as Skills (its tasks run through the core protocol there).
   if (!isModern && declaredExtensionSettings(capabilities, TASKS_EXTENSION_KEY)) {
-    list.push(`${bullet} tasks ${chalk.gray(`(extension, not usable on MCP ${protocolVersion})`)}`);
+    list.push(`${bullet} Tasks ${chalk.gray(`(extension, not usable on MCP ${protocolVersion})`)}`);
     rendered.push(TASKS_EXTENSION_KEY);
+  }
+
+  // Same for Events
+  if (!isModern && declaredExtensionSettings(capabilities, EVENTS_EXTENSION_KEY)) {
+    list.push(
+      `${bullet} Events ${chalk.gray(`(extension, not usable on MCP ${protocolVersion})`)}`
+    );
+    rendered.push(EVENTS_EXTENSION_KEY);
   }
 
   // Everything else the server declared, minus the lines just written above.
@@ -2154,7 +2277,8 @@ export function formatServerDetails(
   target: string,
   tools?: Tool[],
   resourceSubscriptions?: ResourceSubscriptionEntry[],
-  pinnedProtocolVersion?: string
+  pinnedProtocolVersion?: string,
+  eventSubscriptions?: EventSubscriptionEntry[]
 ): string {
   const lines: string[] = [];
   const bullet = chalk.dim('*');
@@ -2185,9 +2309,6 @@ export function formatServerDetails(
   }
 
   // Capabilities - only show what the server actually exposes, annotated for the era
-  const isModern = !!protocolVersion && isModernProtocolVersion(protocolVersion);
-  const skills = skillsExtensionSettings(capabilities);
-
   lines.push(chalk.bold('Capabilities:'));
   const capabilityList = formatCapabilityList(capabilities, protocolVersion);
   lines.push(capabilityList.length > 0 ? capabilityList.join('\n') : `${bullet} (none)`);
@@ -2217,68 +2338,55 @@ export function formatServerDetails(
     lines.push('');
   }
 
+  // Webhooks registered with events-subscribe
+  if (eventSubscriptions && eventSubscriptions.length > 0) {
+    lines.push(chalk.bold('Event subscriptions:'));
+    for (const { name, arguments: args, url, refreshBefore } of eventSubscriptions) {
+      const what = [name, ...Object.entries(args ?? {}).map(formatArgPair)].join(' ');
+      lines.push(`${bullet} ${inBackticks(what)} → ${url} (${formatExpiry(refreshBefore)})`);
+    }
+    lines.push('');
+  }
+
   // Tools list (from bridge cache, no extra server call)
   if (tools && tools.length > 0) {
     lines.push(formatToolsCompact(tools, { sessionName: target }));
     lines.push('');
   }
 
-  // Commands
+  // Commands, limited to what this server and protocol version support
   const commands: string[] = [];
-
-  if (capabilities?.tools) {
-    commands.push(`${bullet} ${bt}mcpc ${target} tools-list [--full]${bt}`);
-    commands.push(`${bullet} ${bt}mcpc ${target} tools-get <name>${bt}`);
-    commands.push(
-      `${bullet} ${bt}mcpc ${target} tools-call <name> [arg1:=val1 ... | <args-json> | <stdin]${bt}`
-    );
-  }
-
-  if (capabilities?.resources) {
-    commands.push(`${bullet} ${bt}mcpc ${target} resources-list${bt}`);
-    commands.push(`${bullet} ${bt}mcpc ${target} resources-read <uri> [-o <file>]${bt}`);
-    if (capabilities.resources.subscribe) {
-      commands.push(`${bullet} ${bt}mcpc ${target} resources-subscribe <uri> <file>${bt}`);
+  const addCommand = (name: string, args = ''): void => {
+    if (isSessionCommandSupported(name, details)) {
+      commands.push(`${bullet} ${bt}mcpc ${target} ${name}${args && ` ${args}`}${bt}`);
     }
-  }
+  };
 
-  // Skills commands need the server's declaration and a connection that can carry the
-  // extension; directory reads need the optional setting on top of that.
-  if (skills && isModern) {
-    commands.push(`${bullet} ${bt}mcpc ${target} skills-list${bt}`);
-    commands.push(`${bullet} ${bt}mcpc ${target} skills-get <name> [file] [--raw]${bt}`);
-    if (skills.directoryRead === true) {
-      commands.push(`${bullet} ${bt}mcpc ${target} resources-directory-read <uri>${bt}`);
-    }
-  }
-
-  if (capabilities?.prompts) {
-    commands.push(`${bullet} ${bt}mcpc ${target} prompts-list${bt}`);
-    commands.push(
-      `${bullet} ${bt}mcpc ${target} prompts-get <name> [arg1:=val1 ... | <args-json> | <stdin]${bt}`
-    );
-  }
-
-  // Completions work the same in every era; only the server's declaration gates them
-  if (capabilities?.completions) {
-    commands.push(
-      `${bullet} ${bt}mcpc ${target} completion-complete prompt|resource <ref> <arg1:=val1 ... | <args-json> | <stdin>${bt}`
-    );
-  }
-
-  // Task commands need what the era calls task support: the 2025 `tasks` capability, or
-  // the 2026-07-28 tasks extension. Logging commands are 2025-era only.
-  const tasksExtension = declaredExtensionSettings(capabilities, TASKS_EXTENSION_KEY);
-  if ((capabilities?.tasks && !isModern) || (tasksExtension && isModern)) {
-    commands.push(`${bullet} ${bt}mcpc ${target} tasks-list${bt}`);
-    commands.push(`${bullet} ${bt}mcpc ${target} tasks-get <taskId>${bt}`);
-    commands.push(`${bullet} ${bt}mcpc ${target} tasks-result <taskId>${bt}`);
-    commands.push(`${bullet} ${bt}mcpc ${target} tasks-cancel <taskId>${bt}`);
-  }
-
-  if (capabilities?.logging && !isModern) {
-    commands.push(`${bullet} ${bt}mcpc ${target} logging-set-level <lvl>${bt}`);
-  }
+  addCommand('tools-list', '[--full]');
+  addCommand('tools-get', '<name>');
+  addCommand('tools-call', '<name> [arg1:=val1 ... | <args-json> | <stdin]');
+  addCommand('resources-list');
+  addCommand('resources-read', '<uri> [-o <file>]');
+  addCommand('resources-subscribe', '<uri> <file>');
+  addCommand('skills-list');
+  addCommand('skills-get', '<name> [file] [--raw]');
+  addCommand('resources-directory-read', '<uri>');
+  addCommand('events-list');
+  addCommand('events-get', '<name>');
+  addCommand('events-poll', '<name> [arg1:=val1 ...] [--cursor <cursor>] [--wait]');
+  addCommand('events-stream', '<name> [arg1:=val1 ...]');
+  addCommand('events-subscribe', '<name> <url> [arg1:=val1 ...] --secret <secret>');
+  addCommand('prompts-list');
+  addCommand('prompts-get', '<name> [arg1:=val1 ... | <args-json> | <stdin]');
+  addCommand(
+    'completion-complete',
+    'prompt|resource <ref> <arg1:=val1 ... | <args-json> | <stdin>'
+  );
+  addCommand('tasks-list');
+  addCommand('tasks-get', '<taskId>');
+  addCommand('tasks-result', '<taskId>');
+  addCommand('tasks-cancel', '<taskId>');
+  addCommand('logging-set-level', '<lvl>');
 
   if (target.startsWith('@')) {
     commands.push(`${bullet} ${bt}mcpc ${target} logs${bt}`);

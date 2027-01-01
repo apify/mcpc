@@ -5,6 +5,7 @@
 import { isIPv6 } from 'net';
 import { ClientError } from '../lib/index.js';
 import { setOwnProperty } from '../lib/own-property.js';
+import { parseDurationSecs } from '../lib/duration.js';
 import { X402_SCHEME_PREFERENCES } from '../lib/types.js';
 
 /**
@@ -117,6 +118,10 @@ const OPTIONS_WITH_VALUES = [
   '--output',
   '--amount',
   '--expiry',
+  '--cursor',
+  '--max-age',
+  '--secret',
+  '--ttl',
 ];
 
 // Global options recognized before the first command token.
@@ -164,14 +169,22 @@ export const KNOWN_SESSION_COMMANDS = [
   'resources-subscribe',
   'resources-unsubscribe',
   'resources-templates-list',
+  'resources-directory-read',
   'skills-list',
   'skills-get',
+  'events-list',
+  'events-get',
+  'events-poll',
+  'events-stream',
+  'events-subscribe',
+  'events-unsubscribe',
   'prompts-list',
   'prompts-get',
   'completion-complete',
   'logging-set-level',
   'ping',
   'server-discover',
+  'request',
   'logs',
   'tasks-list',
   'tasks-get',
@@ -233,6 +246,7 @@ export function suggestCommand(
     resources: 'resources-list',
     prompts: 'prompts-list',
     skills: 'skills-list',
+    events: 'events-list',
     tasks: 'tasks-list',
   };
   const prefixSuggestion = prefixSuggestions[normalized];
@@ -385,14 +399,9 @@ export function validateArgValues(args: string[]): void {
       break;
     }
 
-    // Validate --timeout is a number
-    if (arg === '--timeout' && nextArg) {
-      const timeoutSecs = parseInt(nextArg, 10);
-      if (isNaN(timeoutSecs) || timeoutSecs <= 0) {
-        throw new ClientError(
-          `Invalid --timeout value: "${nextArg}". Must be a positive number (seconds).`
-        );
-      }
+    // Validate --timeout is a duration
+    if (arg === '--timeout' || arg.startsWith('--timeout=')) {
+      parseTimeoutSecs(getTimeoutArg(args.slice(i)) ?? '');
     }
 
     // Validate --proxy format (but don't parse yet, just check basic format)
@@ -406,14 +415,60 @@ export function validateArgValues(args: string[]): void {
   }
 }
 
+const DAY_SECS = 24 * 60 * 60;
+
+/** Longest `--timeout`: a timer set further ahead (2^31 ms) would fire at once instead. */
+const MAX_TIMEOUT_SECS = 24 * DAY_SECS;
+
+/** Longest duration of the options that set no timer, about 10 years. */
+const MAX_DURATION_SECS = 3650 * DAY_SECS;
+
+/**
+ * Parse the value of an option that takes a duration: seconds, or a number with a unit such
+ * as `5m` or `1h`. Every such option goes through here, so that all accept the same values.
+ *
+ * @param flag - The option, for the error message
+ * @param limits.maxSecs - Longest duration to accept, in whole days
+ * @param limits.alternative - What else the option accepts, for the error message
+ * @throws ClientError if it is not a duration, not positive, or too long
+ */
+export function parseDurationOption(
+  flag: string,
+  value: string,
+  { maxSecs = MAX_DURATION_SECS, alternative }: { maxSecs?: number; alternative?: string } = {}
+): number {
+  const secs = parseDurationSecs(value);
+  if (secs === null || secs <= 0) {
+    throw new ClientError(
+      `Invalid ${flag} value: "${value}". Must be a positive number of seconds, ` +
+        `or a duration like 30s, 5m, 1h or 1d${alternative ? `, or ${alternative}` : ''}.`
+    );
+  }
+  if (secs > maxSecs) {
+    throw new ClientError(
+      `Invalid ${flag} value: "${value}". Must be at most ${maxSecs / DAY_SECS}d.`
+    );
+  }
+  return secs;
+}
+
+/**
+ * Parse the value of `--timeout`, see {@link parseDurationOption}.
+ * @throws ClientError if it is not valid
+ */
+export function parseTimeoutSecs(value: string): number {
+  return parseDurationOption('--timeout', value, { maxSecs: MAX_TIMEOUT_SECS });
+}
+
 /**
  * The raw value of `--timeout`, written as `--timeout <secs>` or `--timeout=<secs>`
- * (Commander accepts both, so the hand-parsed session shortcuts must too).
+ * (Commander accepts both, so the hand-parsed session shortcuts must too). Empty when the
+ * value is missing.
  */
 export function getTimeoutArg(args: string[]): string | undefined {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === '--timeout') return args[i + 1];
+    if (arg === '--timeout') return args[i + 1] ?? '';
     if (arg?.startsWith('--timeout=')) return arg.slice('--timeout='.length);
   }
   return undefined;
@@ -435,9 +490,10 @@ export function extractOptions(args: string[]): {
     json: args.includes('--json') || args.includes('-j') || getJsonFromEnv(),
   };
 
-  // Extract --timeout (value is in seconds)
+  // Extract --timeout (seconds or a duration like 5m; NaN when invalid)
   const timeoutValue = getTimeoutArg(args);
-  const timeoutSecs = timeoutValue !== undefined ? parseInt(timeoutValue, 10) : undefined;
+  const timeoutSecs =
+    timeoutValue !== undefined ? (parseDurationSecs(timeoutValue) ?? NaN) : undefined;
 
   // Extract --profile
   const profileIndex = args.findIndex((arg) => arg === '--profile');
@@ -713,11 +769,11 @@ export async function readStdinArgs(): Promise<Record<string, unknown>> {
 }
 
 /**
- * Resolve a command's arguments the way `tools-call`, `prompts-get` and
- * `completion-complete` all do: positional `key:=value` pairs or one inline JSON
- * object win; otherwise piped stdin is read as JSON; otherwise there are none.
+ * Resolve a command's arguments the way `tools-call`, `prompts-get`,
+ * `completion-complete` and `request` all do: positional `key:=value` pairs or one
+ * inline JSON object win; otherwise piped stdin is read as JSON; otherwise there are none.
  *
- * Single home for the rule so the three commands cannot drift apart.
+ * Single home for the rule so these commands cannot drift apart.
  */
 export async function readCommandArgs(
   args: string[] | undefined

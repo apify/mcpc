@@ -7,6 +7,7 @@ import {
   Client as SDKClient,
   INVALID_PARAMS,
   MAX_CACHE_TTL_MS,
+  ProtocolError,
   SdkHttpError,
   type ClientOptions,
 } from '@modelcontextprotocol/client';
@@ -14,6 +15,8 @@ import type {
   Transport,
   McpSubscription,
   ProtocolEra,
+  RequestOptions,
+  StandardSchemaV1,
   SubscriptionFilter,
 } from '@modelcontextprotocol/client';
 import type {
@@ -50,9 +53,18 @@ import {
   isTerminalTaskStatus,
   validateCreatedTask,
 } from './tasks-schema.js';
+import { refusedRequestReason } from './raw-request.js';
 import { CreatedTaskShim } from './tasks-result-shim.js';
+import { EventsClient } from './events.js';
 import { createNoOpLogger, type Logger } from '../lib/logger.js';
-import { ClientError, ServerError, NetworkError, isShutdownError } from '../lib/errors.js';
+import {
+  ClientError,
+  ServerError,
+  RpcError,
+  NetworkError,
+  isShutdownError,
+  type JsonRpcErrorObject,
+} from '../lib/errors.js';
 import { fetchAllPages, MAX_PAGINATION_PAGES, sleep } from '../lib/utils.js';
 import {
   isModernProtocolVersion,
@@ -64,11 +76,15 @@ import {
   skillsUnavailableMessage,
   skillsNotDeclaredMessage,
   directoryReadUnavailableMessage,
+  eventsUnavailableMessage,
+  eventsNotDeclaredMessage,
   completionsNotDeclaredMessage,
   SERVER_INFO_META_KEY,
   SUPPORTED_PROTOCOL_VERSIONS,
 } from './protocol.js';
+import { getScopedRequestTimeout } from './request-timeout.js';
 import {
+  EVENTS_EXTENSION_KEY,
   SKILLS_EXTENSION_KEY,
   TASKS_EXTENSION_KEY,
   declaredExtensionSettings,
@@ -86,6 +102,13 @@ import type {
   ExtensionTask,
   TasksPage,
   DetachedToolCall,
+  EventDescriptor,
+  EventsRequest,
+  EventStreamUpdate,
+  PollEventsOutcome,
+  SubscribeEventsRequest,
+  SubscribeEventsResult,
+  WebhookTarget,
 } from '../lib/types.js';
 import type { JSONRPCResponse, Task } from '@modelcontextprotocol/client';
 
@@ -118,7 +141,7 @@ function taskToUpdate(task: AnyTask): TaskUpdate {
 }
 
 /**
- * Polling cadence for the 2026-07-28 tasks extension. The server's `pollIntervalMs` wins
+ * Polling cadence for the 2026-07-28 Tasks extension. The server's `pollIntervalMs` wins
  * when it sends one (the spec has clients honor it, and servers may rate-limit clients
  * that poll faster), clamped at both ends: a floor so a degenerate hint cannot turn
  * polling into a busy loop, and a ceiling because Node coerces a timer longer than
@@ -141,7 +164,7 @@ export function taskPollDelayMillis(task: ExtensionTask): number {
 }
 
 /**
- * Whether a task request failed because the server does not know the task. The tasks
+ * Whether a task request failed because the server does not know the task. The Tasks
  * extension has servers answer `tasks/get` for an invalid or expired `taskId` with
  * JSON-RPC `-32602` (Invalid params), which McpClient wraps in a ServerError carrying the
  * SDK's error as `originalError`. Any other failure — a timeout, an auth error, a malformed
@@ -222,7 +245,7 @@ interface TransportWithTermination extends Transport {
  * Pinned explicitly instead of relying on the MCP SDK's built-in default, so the
  * documented `--timeout` default (shown as "default: 60" in the CLI help) stays
  * accurate even if the SDK changes its own default. A config-file `timeout` or
- * the `--timeout` flag overrides it (via the constructor / setRequestTimeout()).
+ * the `--timeout` flag overrides it (via the constructor / runWithRequestTimeout()).
  */
 const DEFAULT_REQUEST_TIMEOUT_MILLIS = 60_000;
 
@@ -294,13 +317,24 @@ export function isExpectedProbeRejection(error: unknown): error is SdkHttpError 
   return status >= 400 && status < 500 && status !== 401 && status !== 403;
 }
 
+/** Accepts any result: `requestVerbatim` returns what the server sent, not what this passes. */
+const ANY_RESULT_SCHEMA: StandardSchemaV1<unknown, unknown> = {
+  '~standard': { version: 1, vendor: 'mcpc', validate: (value: unknown) => ({ value }) },
+};
+
 /**
- * The SDK client with the tasks-extension shim installed: a `tools/call` a 2026-07-28
- * server answers with a task (`resultType: "task"`) is rewritten before the SDK decodes
- * it — see tasks-result-shim.ts. `_onresponse` is the SDK's documented subclass seam for
- * inbound responses; every response is delegated to the base class, rewritten or not.
+ * The SDK client with two hooks on inbound responses, both applied before the SDK decodes
+ * them. `_onresponse` is the SDK's documented subclass seam for that; every response is
+ * delegated to the base class, rewritten or not.
+ *
+ * - The Tasks extension shim: a `tools/call` a 2026-07-28 server answers with a task
+ *   (`resultType: "task"`) is rewritten — see tasks-result-shim.ts.
+ * - `requestVerbatim()`: the result is taken out exactly as received.
  */
-class TasksAwareClient extends SDKClient {
+class ResponseHookClient extends SDKClient {
+  /** Requests whose result is wanted verbatim, by JSON-RPC message ID. */
+  private readonly verbatim = new Map<number, { answer?: { result: unknown } }>();
+
   constructor(
     private readonly shim: CreatedTaskShim,
     ...args: ConstructorParameters<typeof SDKClient>
@@ -308,7 +342,48 @@ class TasksAwareClient extends SDKClient {
     super(...args);
   }
 
+  /**
+   * Send a request and return its `result` untouched. The SDK would strip `resultType`,
+   * reject result types it does not know and results that break the method's schema, and
+   * try to fulfil `input_required` answers — all of which a caller of the raw protocol
+   * wants to see instead. JSON-RPC errors, timeouts and transport failures are thrown as
+   * for any other request, and the SDK still refuses core methods the negotiated protocol
+   * version does not have.
+   *
+   * `_requestMessageId` is an SDK internal: the ID its next request gets, which `request()`
+   * takes synchronously. mcp-client-request.test.ts drives the real SDK client and fails if
+   * a later version changes that (this then degrades to the SDK's decoded result).
+   */
+  async requestVerbatim(
+    request: { method: string; params?: Record<string, unknown> },
+    options: RequestOptions
+  ): Promise<unknown> {
+    const id = (this as unknown as { _requestMessageId: number })._requestMessageId;
+    const entry: { answer?: { result: unknown } } = {};
+    this.verbatim.set(id, entry);
+    try {
+      return await this.request(request, ANY_RESULT_SCHEMA, options);
+    } catch (error) {
+      if (entry.answer) return entry.answer.result;
+      throw error;
+    } finally {
+      this.verbatim.delete(id);
+    }
+  }
+
   protected override _onresponse(response: JSONRPCResponse): void {
+    const entry = this.verbatim.get(Number(response.id));
+    if (entry && 'result' in response) {
+      entry.answer = { result: response.result };
+      // Settle the SDK's own bookkeeping with an error, the one outcome that skips result
+      // decoding; requestVerbatim() sees the captured answer and discards it.
+      super._onresponse({
+        jsonrpc: '2.0',
+        id: response.id,
+        error: { code: 0, message: 'Result captured verbatim' },
+      });
+      return;
+    }
     super._onresponse(this.shim.rewriteResponse(response));
   }
 }
@@ -329,15 +404,13 @@ interface SdkClientHandshakeState {
  * Implements IMcpClient interface for compatibility with SessionClient
  */
 export class McpClient implements IMcpClient {
-  private client: SDKClient;
+  private client: ResponseHookClient;
   private logger: Logger;
   private negotiatedProtocolVersion?: string;
   private mcpSessionId?: string;
   private transport?: TransportWithTermination;
   private hasConnected = false;
-  private requestTimeoutMillis: number = DEFAULT_REQUEST_TIMEOUT_MILLIS;
-  /** Baseline timeout from the constructor — what resetRequestTimeout() restores. */
-  private readonly configuredRequestTimeoutMillis: number;
+  private readonly requestTimeoutMillis: number;
   private cachedTools: Tool[] | null = null;
   private cachedToolsExpiresAt: number | null = null;
   private isClosing = false;
@@ -357,20 +430,20 @@ export class McpClient implements IMcpClient {
    * client's response path, which would otherwise reject it (see tasks-result-shim.ts).
    */
   private readonly tasksShim = new CreatedTaskShim();
+  /** The Events extension, run by the SDK (see events.ts). */
+  private readonly events = new EventsClient(() => this.getRequestOptions().timeout);
 
   constructor(clientInfo: Implementation, options: McpClientOptions = {}) {
     this.logger = options.logger || createNoOpLogger();
-    if (options.requestTimeoutMillis !== undefined) {
-      this.requestTimeoutMillis = options.requestTimeoutMillis;
-    }
-    this.configuredRequestTimeoutMillis = this.requestTimeoutMillis;
+    this.requestTimeoutMillis = options.requestTimeoutMillis ?? DEFAULT_REQUEST_TIMEOUT_MILLIS;
     this.autoNegotiates = options.protocolVersion === undefined;
 
-    this.client = new TasksAwareClient(this.tasksShim, clientInfo, {
+    this.client = new ResponseHookClient(this.tasksShim, clientInfo, {
       capabilities: options.capabilities || {},
       // The SDK walks every page itself when a list call carries no cursor; align
       // its cap with mcpc's own instead of its default of 64 pages.
       listMaxPages: MAX_PAGINATION_PAGES,
+      extensions: [this.events.extension],
       ...options,
       // Placed after the spread so a caller-supplied versionNegotiation never
       // overrides the protocolVersion pin (or the default auto negotiation).
@@ -379,6 +452,7 @@ export class McpClient implements IMcpClient {
 
     // Set up error handling
     this.client.onerror = (error) => {
+      this.events.noteError(error);
       // Ignore abort errors - these occur when connection is closed intentionally
       if (isShutdownError(error)) {
         this.logger.debug('Client aborted (expected during close)');
@@ -390,29 +464,12 @@ export class McpClient implements IMcpClient {
   }
 
   /**
-   * Override request timeout for subsequent requests (in milliseconds)
-   * Used by bridge to apply per-request timeout from CLI --timeout flag
-   */
-  setRequestTimeout(timeoutMillis: number): void {
-    this.requestTimeoutMillis = timeoutMillis;
-  }
-
-  /**
-   * Restore the request timeout to the constructor-configured baseline.
-   * The bridge calls this after each request that carried an explicit
-   * `--timeout`, so a one-off override never leaks into later requests.
-   */
-  resetRequestTimeout(): void {
-    this.requestTimeoutMillis = this.configuredRequestTimeoutMillis;
-  }
-
-  /**
    * Request options applied to every SDK call. Always carries an explicit
    * timeout (DEFAULT_REQUEST_TIMEOUT_MILLIS unless overridden) so requests never
    * fall back to the SDK's own default.
    */
   private getRequestOptions(): { timeout: number } {
-    return { timeout: this.requestTimeoutMillis };
+    return { timeout: getScopedRequestTimeout() ?? this.requestTimeoutMillis };
   }
 
   /**
@@ -708,6 +765,68 @@ export class McpClient implements IMcpClient {
   }
 
   /**
+   * Send any JSON-RPC request and return the server's `result` exactly as received.
+   * Refuses the methods listed in raw-request.ts — the CLI checks first and reports the
+   * same reason; this is the backstop for direct IPC callers.
+   */
+  async request(method: string, params?: Record<string, unknown>): Promise<unknown> {
+    const refusal = refusedRequestReason(method);
+    if (refusal) throw new ClientError(refusal);
+    try {
+      this.logger.debug(`Sending raw request: ${method}`);
+      return await this.client.requestVerbatim(
+        { method, ...(params && { params }) },
+        this.getRequestOptions()
+      );
+    } catch (error) {
+      this.logger.error(`Raw request ${method} failed:`, error);
+      // The method stays out of the message, which the bridge scans for signs of a rejected
+      // login or an expired session: a name like "acme/unauthorized" must not look like one.
+      const rpcError = this.jsonRpcErrorOf(error);
+      if (rpcError) {
+        throw new RpcError(
+          `Request failed: ${rpcError.message} (JSON-RPC error ${rpcError.code})`,
+          rpcError,
+          { originalError: error }
+        );
+      }
+      throw new ServerError(`Request failed: ${(error as Error).message}`, {
+        originalError: error,
+      });
+    }
+  }
+
+  /**
+   * The JSON-RPC error behind a failed request, if the server answered with one.
+   *
+   * 2026-07-28 servers send JSON-RPC errors with a matching HTTP status, notably 404 for an
+   * unknown method, but SDK 2.6.0 decodes the body of a 400 only and reports the rest as
+   * plain HTTP errors. HTTP 401 and 403 stay HTTP errors, since the bridge recognizes a
+   * rejected login by them, and so does everything on older connections, where 404 means
+   * the session has expired.
+   */
+  jsonRpcErrorOf(error: unknown): JsonRpcErrorObject | undefined {
+    let source: unknown;
+    if (error instanceof ProtocolError) {
+      source = error;
+    } else if (
+      error instanceof SdkHttpError &&
+      this.getProtocolEra() === 'modern' &&
+      error.status !== 401 &&
+      error.status !== 403
+    ) {
+      try {
+        source = (JSON.parse(String(error.data.text)) as { error?: unknown }).error;
+      } catch {
+        return undefined; // not a JSON body
+      }
+    }
+    const { code, message, data } = (source ?? {}) as Partial<JsonRpcErrorObject>;
+    if (typeof code !== 'number' || typeof message !== 'string') return undefined;
+    return { code, message, ...(data !== undefined && { data }) };
+  }
+
+  /**
    * Ping the server.
    * The `ping` method was removed in protocol 2026-07-28, so on modern connections the
    * liveness probe is a `server/discover` request instead (same round-trip semantics).
@@ -820,7 +939,7 @@ export class McpClient implements IMcpClient {
   /**
    * Call a tool and return its result.
    *
-   * A 2026-07-28 server that declares the tasks extension may answer with a task handle
+   * A 2026-07-28 server that declares the Tasks extension may answer with a task handle
    * instead of the result (task creation is the server's call, not the client's). The
    * caller asked for the result, so that case is followed to its end here: the task is
    * polled until it finishes and its result is returned, exactly as if the call had been
@@ -1076,7 +1195,7 @@ export class McpClient implements IMcpClient {
   }
 
   /**
-   * Settings the server declared for the skills extension, or `undefined` when it did
+   * Settings the server declared for the Skills extension, or `undefined` when it did
    * not declare the extension at all. An empty object means "supported, no optional
    * features", which is why presence and content are distinguished here.
    */
@@ -1141,6 +1260,57 @@ export class McpClient implements IMcpClient {
         originalError: error,
       });
     }
+  }
+
+  /** Refuse event traffic the server has not promised to serve, as for skills above. */
+  private assertEventsAvailable(): void {
+    if (this.getProtocolEra() !== 'modern') {
+      throw new ServerError(eventsUnavailableMessage(this.negotiatedProtocolVersion));
+    }
+    if (!declaredExtensionSettings(this.client.getServerCapabilities(), EVENTS_EXTENSION_KEY)) {
+      throw new ServerError(eventsNotDeclaredMessage());
+    }
+  }
+
+  /** List the event types the server publishes (`events/list`, all pages). */
+  async listEvents(): Promise<EventDescriptor[]> {
+    this.assertEventsAvailable();
+    const events = await this.events.list();
+    this.logger.debug(`Found ${events.length} event types`);
+    return events;
+  }
+
+  /** The events that arrived since a cursor, within the request timeout or until `signal` aborts. */
+  async pollEvents(
+    request: EventsRequest & { wait?: boolean },
+    signal?: AbortSignal
+  ): Promise<PollEventsOutcome> {
+    this.assertEventsAvailable();
+    const outcome = await this.events.poll(request, this.getRequestOptions().timeout, signal);
+    this.logger.debug(`Got ${outcome.events.length} ${request.name} events`);
+    return outcome;
+  }
+
+  /** Report events as they arrive, until `signal` aborts. */
+  async streamEvents(
+    request: EventsRequest,
+    onUpdate: (update: EventStreamUpdate) => void | Promise<void>,
+    signal: AbortSignal
+  ): Promise<void> {
+    this.assertEventsAvailable();
+    await this.events.stream(request, onUpdate, signal);
+  }
+
+  /** Have the server send events to a webhook (`events/subscribe`). */
+  async subscribeEvents(request: SubscribeEventsRequest): Promise<SubscribeEventsResult> {
+    this.assertEventsAvailable();
+    return await this.events.subscribe(request);
+  }
+
+  /** Remove a webhook subscription (`events/unsubscribe`). */
+  async unsubscribeEvents(target: WebhookTarget): Promise<void> {
+    this.assertEventsAvailable();
+    await this.events.unsubscribe(target);
   }
 
   /**
@@ -1301,14 +1471,15 @@ export class McpClient implements IMcpClient {
   // cooperative acknowledgement, and there is no listing — a client follows the tasks it
   // created (the bridge keeps that record for `tasks-list`).
   //
-  // The v2 SDK (2.5.0) has a client API for neither: it kept the 2025 wire schemas as
-  // importable vocabulary, and of the extension it knows just enough to let `tasks/get`
+  // The v2 SDK (2.6.0) has no client API for the former, and only an experimental one for
+  // the latter (`client/ext/tasks`), which mcpc does not use yet. It kept the 2025 wire
+  // schemas as importable vocabulary, and without that extension it knows just enough to let `tasks/get`
   // and `tasks/cancel` through its outbound era gate (when issued with an explicit result
   // schema) and to set the `Mcp-Name` routing header on them. So every task request goes
   // through `client.request()` — legacy ones with the SDK's own 2025 schemas, extension
   // ones with `tasks-schema.ts` — and the one thing the SDK still rejects, a `tools/call`
   // answered with `resultType: "task"`, is caught before it decodes it
-  // (`tasks-result-shim.ts` explains how). Adopting the SDK's extension API once it ships
+  // (`tasks-result-shim.ts` explains how). Adopting the SDK's extension API
   // is a change to this section and that shim only.
   //
   // mcpc never answers a task's `inputRequests` (`tasks/update`): it never prompts and
@@ -1317,7 +1488,7 @@ export class McpClient implements IMcpClient {
   // -----------------------------------------------------------------------------------
 
   /**
-   * Settings the server declared for the tasks extension, or `undefined` when it did not
+   * Settings the server declared for the Tasks extension, or `undefined` when it did not
    * declare it (the declaration carries no settings today, so the object is `{}`).
    */
   private getTasksExtension(): Record<string, unknown> | undefined {
@@ -1326,7 +1497,7 @@ export class McpClient implements IMcpClient {
 
   /**
    * Whether `tools/call` can run as a task on this connection: on 2025-11-25 the server
-   * must advertise `tasks.requests.tools.call`; on 2026-07-28 it must declare the tasks
+   * must advertise `tasks.requests.tools.call`; on 2026-07-28 it must declare the Tasks
    * extension (and then decides per call whether to actually create one).
    */
   supportsTasksForToolCall(): boolean {

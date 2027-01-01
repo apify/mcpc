@@ -10,6 +10,7 @@ import {
   APPS_EXTENSION_KEY,
   CLIENT_CREDENTIALS_EXTENSION_KEY,
   ENTERPRISE_MANAGED_AUTH_EXTENSION_KEY,
+  EVENTS_EXTENSION_KEY,
   MCP_EXTENSIONS,
   SKILLS_EXTENSION_KEY,
   TASKS_EXTENSION_KEY,
@@ -29,6 +30,7 @@ describe('MCP extension registry', () => {
     );
     expect(SKILLS_EXTENSION_KEY).toBe('io.modelcontextprotocol/skills');
     expect(TASKS_EXTENSION_KEY).toBe('io.modelcontextprotocol/tasks');
+    expect(EVENTS_EXTENSION_KEY).toBe('io.modelcontextprotocol/events');
   });
 
   it('covers every official extension exactly once', () => {
@@ -39,6 +41,7 @@ describe('MCP extension registry', () => {
         APPS_EXTENSION_KEY,
         CLIENT_CREDENTIALS_EXTENSION_KEY,
         ENTERPRISE_MANAGED_AUTH_EXTENSION_KEY,
+        EVENTS_EXTENSION_KEY,
         SKILLS_EXTENSION_KEY,
         TASKS_EXTENSION_KEY,
       ])
@@ -58,6 +61,11 @@ describe('MCP extension registry', () => {
     }
   });
 
+  it('leaves the declaration of events to the SDK, which refuses a second one', () => {
+    expect(findMcpExtension(EVENTS_EXTENSION_KEY)?.declaredByClient).toBe(true);
+    expect(clientExtensionDeclarations()).not.toHaveProperty([EVENTS_EXTENSION_KEY]);
+  });
+
   it('does not declare skills, which the spec has servers declare', () => {
     // mcpc implements skills/list and skills/get in full; the extension still defines no
     // client-side declaration, so claiming one would be invented rather than reported.
@@ -71,8 +79,8 @@ describe('MCP extension registry', () => {
     expect(findMcpExtension('com.example/not-an-extension')).toBeUndefined();
   });
 
-  it('declares the two auth extensions and tasks, with no settings', () => {
-    // A server may only hand a task to a client that declared the tasks extension on
+  it('declares the two auth extensions and Tasks, with no settings', () => {
+    // A server may only hand a task to a client that declared the Tasks extension on
     // that request, so the declaration has to ride along everywhere.
     expect(clientExtensionDeclarations()).toEqual({
       [CLIENT_CREDENTIALS_EXTENSION_KEY]: {},

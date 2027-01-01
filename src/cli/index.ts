@@ -15,6 +15,7 @@ import {
   SCHEMA_BASE,
   LEGACY_SCHEMA_BASE,
   SKILLS_SPEC_URL,
+  EVENTS_SCHEMA_URL,
   TASKS_SPEC_URL,
   SESSION_DETAILS_HELP,
   outputHelp,
@@ -23,6 +24,7 @@ import {
 import * as tools from './commands/tools.js';
 import * as resources from './commands/resources.js';
 import * as skills from './commands/skills.js';
+import * as events from './commands/events.js';
 import * as help from './commands/help.js';
 import * as prompts from './commands/prompts.js';
 import * as completion from './commands/completion.js';
@@ -30,18 +32,22 @@ import * as sessions from './commands/sessions.js';
 import * as connect from './commands/connect.js';
 import * as logging from './commands/logging.js';
 import * as utilities from './commands/utilities.js';
+import * as request from './commands/request.js';
 import * as logs from './commands/logs.js';
 import * as auth from './commands/auth.js';
 import * as tasks from './commands/tasks.js';
 import * as grepCmd from './commands/grep.js';
 import { clean } from './commands/clean.js';
 import { MCPC_OAUTH_CALLBACK_HOSTS, MCPC_OAUTH_CALLBACK_PORTS } from '../lib/auth/oauth-utils.js';
-import type { OutputMode, X402SchemePreference } from '../lib/index.js';
+import type { OutputMode, SessionData, X402SchemePreference } from '../lib/index.js';
 import { X402_SCHEME_PREFERENCES } from '../lib/index.js';
+import { getSession } from '../lib/sessions.js';
+import { isSessionCommandSupported } from './session-commands.js';
 import { parseX402BudgetUsd } from '../lib/x402/budget.js';
 import {
   extractOptions,
   getTimeoutArg,
+  parseTimeoutSecs,
   preProcessSkillArgv,
   preProcessX402Argv,
   getVerboseFromEnv,
@@ -138,14 +144,8 @@ function getOptionsFromCommand(command: Command): HandlerOptions {
   };
 
   // Only include optional properties if they're present
-  if (opts.timeout) {
-    const timeoutSecs = parseInt(opts.timeout as string, 10);
-    if (isNaN(timeoutSecs) || timeoutSecs <= 0) {
-      throw new ClientError(
-        `Invalid --timeout value: "${opts.timeout as string}". Must be a positive number (seconds).`
-      );
-    }
-    options.timeoutSecs = timeoutSecs;
+  if (opts.timeout !== undefined) {
+    options.timeoutSecs = parseTimeoutSecs(opts.timeout as string);
   }
   if (opts.profile === false) {
     options.noProfile = true;
@@ -463,7 +463,7 @@ function createTopLevelProgram(): Command {
     .option('--json', 'Output in JSON format for scripting')
     .option('--verbose', 'Enable debug logging')
     .option('--profile <name>', 'OAuth profile for the server ("default" if not provided)')
-    .option('--timeout <seconds>', 'Request timeout in seconds (default: 60)')
+    .option('--timeout <time>', 'Request timeout, in seconds or like 5m (default: 60)')
     .option('--max-chars <n>', 'Truncate output to n characters (ignored in --json mode)')
     .option('--insecure', 'Skip TLS certificate verification (for self-signed certs)')
     .version(mcpcVersion, '-v, --version', 'Output the version number')
@@ -493,9 +493,16 @@ ${chalk.bold('MCP session commands (after connecting):')}
   <@session> ${theme.cyan('resources-directory-read')} <uri>
   <@session> ${theme.cyan('skills-list')}
   <@session> ${theme.cyan('skills-get')} <skill> [file] [--raw]
+  <@session> ${theme.cyan('events-list')} [--full]
+  <@session> ${theme.cyan('events-get')} <name>
+  <@session> ${theme.cyan('events-poll')} <name> [arg:=val ... | <json>] [--cursor <cursor>] [--wait]
+  <@session> ${theme.cyan('events-stream')} <name> [arg:=val ... | <json>] [--cursor <cursor>]
+  <@session> ${theme.cyan('events-subscribe')} <name> <url> [arg:=val ... | <json>] --secret <secret>
+  <@session> ${theme.cyan('events-unsubscribe')} <name> <url> [arg:=val ... | <json>]
   <@session> ${theme.cyan('logging-set-level')} <level>
   <@session> ${theme.cyan('ping')}
   <@session> ${theme.cyan('server-discover')}
+  <@session> ${theme.cyan('request')} <method> [param:=val ... | <json> | <stdin]
   <@session> ${theme.cyan('logs')} [-n N] [--follow] [--since 1h]
 
 Run "mcpc" without arguments to show active sessions and OAuth profiles.
@@ -875,7 +882,7 @@ ${chalk.bold('Resources:')}
   all         Remove all of the above
 
   Without arguments, performs safe cleanup of stale data only.
-${jsonHelp('`{ crashedBridges, expiredSessions, orphanedBridgeLogs, sessions, profiles, logs }`')}`
+${jsonHelp('`{ crashedBridges, expiredSessions, orphanedBridgeLogs, orphanedSockets, sessions, profiles, logs, affectedSessions? }`')}`
     )
     .action(async (resources: string[], _opts, command) => {
       const globalOpts = getOptionsFromCommand(command);
@@ -929,7 +936,7 @@ ${chalk.bold('Examples:')}
 
 ${chalk.bold('Exit codes:')}
   0 = matches found, 1 = no matches (grep convention)
-${jsonHelp('`[{ sessionName, tools?: Tool[], resources?: Resource[], prompts?: Prompt[], instructions?: string[] }]`')}`
+${jsonHelp('`{ sessions: [{ name, status, error?: string, instructions?: string | false, tools?: Tool[], resources?: Resource[], prompts?: Prompt[] }], totalMatches: { tools, resources, prompts, truncated? } }`')}`
     )
     .action(async (pattern, opts, command) => {
       if (!pattern) {
@@ -1124,7 +1131,7 @@ ${chalk.bold('Examples:')}
 
 ${chalk.bold('Exit codes:')}
   0 = matches found, 1 = no matches (grep convention)
-${jsonHelp('`{ tools?: Tool[], resources?: Resource[], prompts?: Prompt[], instructions?: string[] }`')}`
+${jsonHelp('`{ sessions: [{ name, status, error?: string, instructions?: string | false, tools?: Tool[], resources?: Resource[], prompts?: Prompt[] }], totalMatches: { tools, resources, prompts, truncated? } }`')}`
     )
     .action(async (pattern, opts, command) => {
       const globalOpts = getOptionsFromCommand(command);
@@ -1188,7 +1195,7 @@ ${jsonHelp(
   );
 
   // The Task shape differs per protocol era: the 2025-11-25 core schema defines one, the
-  // 2026-07-28 tasks extension another. Every task command prints whichever the connection
+  // 2026-07-28 Tasks extension another. Every task command prints whichever the connection
   // uses, so they all describe both, in this order, and link both schema pages.
   const taskJsonShapes = [
     'on MCP 2025-11-25: `{ taskId, status, ttl, createdAt, lastUpdatedAt, statusMessage?, pollInterval? }`',
@@ -1240,7 +1247,7 @@ ${chalk.bold('Async tasks (--task, --detach):')}
   --detach prints the task ID (the whole Task with --json) once the server
   has created the task.
   Both fail unless the server supports tasks (the tasks capability on MCP
-  2025-11-25, per-tool in tools-list; the tasks extension on 2026-07-28).
+  2025-11-25, per-tool in tools-list; the Tasks extension on 2026-07-28).
   A 2026-07-28 server decides per call: a plain call it turns into a task is
   waited for, and --detach prints the tool result if it ran synchronously.
 
@@ -1269,7 +1276,7 @@ ${toolsCallCombinedJsonHelp}`
       'after',
       `
 ${chalk.bold('Notes:')}
-  MCP 2025-11-25 servers list all their tasks. The 2026-07-28 tasks extension
+  MCP 2025-11-25 servers list all their tasks. The 2026-07-28 Tasks extension
   has no listing, so there this shows the tasks this session created.
 ${jsonHelp('`{ tasks: Task[] }`, each `Task` shaped', taskJsonShapes, taskSchemaUrls)}`
     )
@@ -1476,7 +1483,7 @@ ${jsonHelp(
       'after',
       `
 ${chalk.bold('Notes:')}
-  Part of the skills extension; needs \`"directoryRead": true\` in the server's
+  Part of the Skills extension; needs \`"directoryRead": true\` in the server's
   declaration. Lists one level: descend by re-running on a child directory
   (children with MIME type \`inode/directory\`). Directory URIs have no
   trailing slash.
@@ -1492,6 +1499,197 @@ ${jsonHelp(
     )
     .action(async (uri, _options, command) => {
       await resources.readResourceDirectory(session, uri, getOptionsFromCommand(command));
+    });
+
+  // Events commands (MCP extension: io.modelcontextprotocol/events)
+  // Spec: https://github.com/modelcontextprotocol/ext-events
+  program
+    .command('events-list')
+    .description('List the event types the server publishes.')
+    .option('--full', 'Show arguments and payload of every event type')
+    .addHelpText(
+      'after',
+      `
+${chalk.bold('Notes:')}
+  Events need a 2026-07-28 connection and a server that declares the Events
+  extension (shown by: mcpc ${session}).
+${jsonHelp(
+  'Array of `EventType` objects, as the server sent them',
+  '`[{ name, description?, delivery: [...], inputSchema, payloadSchema }, ...]`',
+  EVENTS_SCHEMA_URL
+)}`
+    )
+    .action(async (_options, command) => {
+      await events.listEvents(session, getOptionsFromCommand(command));
+    });
+
+  program
+    .command('events-get <name>')
+    .description('Show the arguments and payload of an event type.')
+    .addHelpText(
+      'after',
+      jsonHelp(
+        '`EventType` object, as the server sent it',
+        '`{ name, description?, delivery: [...], inputSchema, payloadSchema }`',
+        EVENTS_SCHEMA_URL
+      )
+    )
+    .action(async (name, _options, command) => {
+      await events.getEvent(session, name, getOptionsFromCommand(command));
+    });
+
+  const eventsArgumentsHelp = (command: string, url = ''): string => {
+    const words = ['build.finished', url].filter(Boolean).join(' ');
+    return `
+${chalk.bold('Arguments:')}
+  key:=value pairs    mcpc ${session} ${command} ${words} branch:=main
+  Inline JSON         mcpc ${session} ${command} ${words} '{"branch":"main"}'
+
+  \`mcpc ${session} events-get <name>\` shows what an event type accepts.
+  Arguments are not read from stdin, so that the command can run in the background.
+`;
+  };
+
+  program
+    .command('events-poll <name> [args...]')
+    .description('Get the events since a cursor, then exit.')
+    .option('--cursor <cursor>', 'Get events after this point (see below)')
+    .option('--max-age <time>', 'With --cursor, max event age, in seconds or like 5m')
+    .option('--wait', 'Wait until at least one event arrives')
+    .option('--timeout <time>', 'How long to --wait, in seconds or like 5m (default: 60)')
+    .addHelpText(
+      'after',
+      `${eventsArgumentsHelp('events-poll')}
+${chalk.bold('Cursor:')}
+  A cursor marks a point in time on the server. Each call prints one: pass it to the
+  next call with --cursor to get the events that came in between.
+  If you skip --cursor, the command starts from now. It returns no past events, only the
+  cursor for your next call. Add --wait to also wait for the first new event.
+
+${chalk.bold('Notes:')}
+  With --wait, the command ends with no events once --timeout runs out. That is not an
+  error.
+  A null cursor means that the server keeps no past events of this type, so events
+  between two polls are lost. Use events-stream to get them all.
+
+${chalk.bold('Examples:')}
+  mcpc ${session} events-poll build.finished --wait --timeout 10m
+  cursor=$(mcpc ${session} events-poll build.finished --json | jq -r .cursor)
+  mcpc ${session} events-poll build.finished --cursor "$cursor" --max-age 1h
+${jsonHelp(
+  'Object with the `EventOccurrence`s and the cursor for the next call. `truncated: true` means\n' +
+    '  that the server no longer had some events after the given cursor',
+  '`{ events: [{ eventId, name, timestamp, data }, ...], cursor: string | null, truncated? }`',
+  EVENTS_SCHEMA_URL
+)}`
+    )
+    .action(async (name, args, opts, command) => {
+      await events.pollEvents(session, name, {
+        args,
+        cursor: opts.cursor,
+        maxAge: opts.maxAge,
+        wait: opts.wait,
+        ...getOptionsFromCommand(command),
+      });
+    });
+
+  program
+    .command('events-stream <name> [args...]')
+    .description('Print events as they arrive, until stopped.')
+    .option('--cursor <cursor>', 'Start after this point instead of now')
+    .option('--max-age <time>', 'With --cursor, max event age, in seconds or like 5m')
+    .option('--timeout <time>', 'When to stop, in seconds or like 5m (default: never)')
+    .addHelpText(
+      'after',
+      `${eventsArgumentsHelp('events-stream')}
+${chalk.bold('Notes:')}
+  Ctrl+C and --timeout both end the command with exit code 0. It is an error when the
+  server ends the subscription.
+  Only events go to stdout, one per line. Interrupted connections are restored.
+  To continue later, pass the cursor of the last event to --cursor. An event or two may
+  then come again, so skip the \`eventId\`s you have already seen.
+
+${chalk.bold('Examples:')}
+  mcpc ${session} events-stream build.finished branch:=main
+  mcpc ${session} events-stream build.finished --json --timeout 8h >> builds.jsonl
+${jsonHelp(
+  'One `EventOccurrence` object per line (JSON Lines)',
+  '`{ eventId, name, timestamp, data, cursor: string | null }`',
+  EVENTS_SCHEMA_URL
+)}`
+    )
+    .action(async (name, args, opts, command) => {
+      await events.streamEvents(session, name, {
+        args,
+        cursor: opts.cursor,
+        maxAge: opts.maxAge,
+        ...getOptionsFromCommand(command),
+      });
+    });
+
+  program
+    .command('events-subscribe <name> <url> [args...]')
+    .description('Send events to your webhook, or renew it.')
+    .option('--secret <secret>', 'Signs what the server sends (required, see below)')
+    .option('--ttl <time>', 'How long to send, in seconds or like 1h, or "none"')
+    .option('--cursor <cursor>', 'Start after this point instead of now')
+    .option('--max-age <time>', 'With --cursor, max event age, in seconds or like 5m')
+    .addHelpText(
+      'after',
+      `${eventsArgumentsHelp('events-subscribe', 'https://example.com/hook')}
+${chalk.bold('Webhook:')}
+  <url> is a receiver of your own that the server can reach. mcpc only registers it.
+  The server sends HTTPS requests signed with --secret (see standardwebhooks.com). Give
+  the secret to the receiver first: the server may check it right away, by a signed
+  request with \`{ type: "verification", challenge }\` that the receiver has to answer with
+  \`{ "challenge": "..." }\`. To make a secret, run: echo "whsec_$(openssl rand -base64 32)"
+
+${chalk.bold('Notes:')}
+  Works with the event types that events-list shows with a \`[webhook]\` or
+  \`[webhook only]\` label. Servers offer webhooks only to clients that authenticate.
+  The server decides when the subscription expires (\`refreshBefore\`), --ttl is only a
+  suggestion ("none" asks for no expiry). Run the same command again before that to
+  renew it, with --cursor set to the last cursor the webhook received to get what was
+  missed if it did expire. mcpc does not renew it, and closing the session does not end
+  it.
+  A new --secret in the same command replaces the old one.
+
+${chalk.bold('Examples:')}
+  mcpc ${session} events-subscribe build.finished https://example.com/hook \\
+    branch:=main --secret "$WEBHOOK_SECRET" --ttl 1d
+${jsonHelp(
+  '`SubscribeEventsResult` object, as the server sent it',
+  '`{ id, refreshBefore: string | null, cursor: string | null, truncated?, deliveryStatus? }`',
+  EVENTS_SCHEMA_URL
+)}`
+    )
+    .action(async (name, url, args, opts, command) => {
+      await events.subscribeEvents(session, name, url, {
+        args,
+        secret: opts.secret,
+        ttl: opts.ttl,
+        cursor: opts.cursor,
+        maxAge: opts.maxAge,
+        ...getOptionsFromCommand(command),
+      });
+    });
+
+  program
+    .command('events-unsubscribe <name> <url> [args...]')
+    .description('Stop sending events to your webhook.')
+    .addHelpText(
+      'after',
+      `${eventsArgumentsHelp('events-unsubscribe', 'https://example.com/hook')}
+${chalk.bold('Notes:')}
+  Give the same name, URL and arguments as in events-subscribe. The subscriptions of
+  this session are listed by: mcpc ${session}
+${jsonHelp('`{ unsubscribed: true, name, arguments?, url }`')}`
+    )
+    .action(async (name, url, args, _options, command) => {
+      await events.unsubscribeEvents(session, name, url, {
+        args,
+        ...getOptionsFromCommand(command),
+      });
     });
 
   // Prompts commands
@@ -1627,16 +1825,46 @@ ${jsonHelp(
       await utilities.serverDiscover(session, getOptionsFromCommand(command));
     });
 
+  program
+    .command('request <method> [params...]')
+    .description('Send any JSON-RPC request (low-level).')
+    .addHelpText(
+      'after',
+      `
+${chalk.bold('Arguments:')}
+  key:=value pairs    mcpc ${session} request acme/search query:=hello limit:=10
+  Inline JSON         mcpc ${session} request acme/search '{"query":"hello"}'
+  Stdin pipe          echo '{"query":"hello"}' | mcpc ${session} request acme/search
+
+  These are the request's \`params\`; mcpc adds the JSON-RPC envelope around them.
+
+${chalk.bold('Notes:')}
+  For vendor and draft methods that have no mcpc command, and for seeing exactly
+  what a server answers. Prefer the dedicated commands for everything else: they
+  fetch all pages, validate the result and format it.
+  Refused: tools/call, tasks/cancel, resources/subscribe, resources/unsubscribe,
+  events/stream, events/subscribe, events/unsubscribe and logging/setLevel (use their
+  mcpc commands), tasks/update, initialize, subscriptions/listen, notifications/*, and
+  core methods that the session's protocol version does not have.
+${jsonHelp(
+  'The `result` object, exactly as the server sent it. A JSON-RPC error goes to stderr',
+  '`{ error, code: 2, rpcError: { code, message, data? } }`'
+)}`
+    )
+    .action(async (method, params, _options, command) => {
+      await request.sendRequest(session, method, {
+        args: params,
+        ...getOptionsFromCommand(command),
+      });
+    });
+
   // Logs command
   program
     .command('logs')
     .description('Show or follow the bridge log file for this session.')
     .option('-n, --tail <n>', 'Number of recent lines to show (default: 50)')
     .option('--follow', 'Stream new log lines as they are written')
-    .option(
-      '--since <value>',
-      'Only show entries newer than a duration (30s, 5m, 2h, 1d) or ISO timestamp'
-    )
+    .option('--since <time>', 'Max entry age, in seconds or like 5m, or ISO timestamp')
     .addHelpText(
       'after',
       `
@@ -1667,15 +1895,11 @@ ${jsonHelp(
         ...getOptionsFromCommand(command),
         ...(tail !== undefined && { tail }),
         ...(opts.follow && { follow: true }),
-        ...(opts.since && { since: opts.since as string }),
+        ...(opts.since !== undefined && { since: opts.since as string }),
       });
     });
 }
 
-/**
- * Create a Commander program for session subcommands
- * Separate from top-level program to avoid command name conflicts
- */
 /**
  * Shorter terms for the `mcpc @session --help` command list. Commander pads every
  * command and option in that screen to the longest term, and the 100-column help width
@@ -1685,10 +1909,21 @@ ${jsonHelp(
  */
 const SESSION_COMMAND_LIST_TERMS: Record<string, string> = {
   'completion-complete': 'completion-complete <type> <ref> ...',
+  'events-subscribe': 'events-subscribe <name> <url> ...',
+  'events-unsubscribe': 'events-unsubscribe <name> <url> ...',
 };
 
-function createSessionProgram(): Command {
+/**
+ * Create a Commander program for session subcommands
+ * Separate from top-level program to avoid command name conflicts
+ *
+ * With `sessionData` of a session that has connected before, the help screen lists only
+ * the commands its server supports. The others stay registered: calling one still explains
+ * why it cannot work, and its own `--help` is still available.
+ */
+function createSessionProgram(sessionData?: SessionData): Command {
   const program = new Command();
+  const isFiltered = !!sessionData?.capabilities;
 
   program.configureOutput({
     // Suppress Commander's default error output; we handle errors in the catch block
@@ -1702,7 +1937,14 @@ function createSessionProgram(): Command {
     subcommandTerm: (cmd) =>
       SESSION_COMMAND_LIST_TERMS[cmd.name()] ??
       `${cmd.name()} ${cmd.usage()}`.replace(/^\[options\]\s*|\s*\[options\]/g, '').trim(),
-    styleTitle: (str) => chalk.bold(str),
+    visibleCommands: (cmd) => {
+      const commands = new Help().visibleCommands(cmd);
+      return isFiltered
+        ? commands.filter((c) => isSessionCommandSupported(c.name(), sessionData))
+        : commands;
+    },
+    styleTitle: (str) =>
+      chalk.bold(isFiltered && str === 'Commands:' ? 'Available commands:' : str),
     styleSubcommandText: (str) => theme.cyan(str),
   });
 
@@ -1713,7 +1955,7 @@ function createSessionProgram(): Command {
     .option('--json', 'Output in JSON format for scripting and code mode')
     .option('--verbose', 'Enable debug logging')
     .option('--profile <name>', 'OAuth profile override')
-    .option('--timeout <seconds>', 'Request timeout in seconds (default: 60)')
+    .option('--timeout <time>', 'Request timeout, in seconds or like 5m (default: 60)')
     .option('--max-chars <n>', 'Truncate output to n characters (ignored in --json mode)')
     .option('--insecure', 'Skip TLS certificate verification (for self-signed certs)')
     .addHelpText('after', SESSION_DETAILS_HELP);
@@ -1722,16 +1964,12 @@ function createSessionProgram(): Command {
 }
 
 /**
- * Reject a --timeout that is not a positive number, as getOptionsFromCommand does.
- * The session shortcuts below read their options with extractOptions, which does not check it.
+ * Reject an invalid --timeout, as getOptionsFromCommand does. The session shortcuts below
+ * read their options with extractOptions, which does not check it.
  */
-function assertValidTimeout(args: string[], timeoutSecs: number | undefined): void {
-  if (timeoutSecs !== undefined && (isNaN(timeoutSecs) || timeoutSecs <= 0)) {
-    const value = getTimeoutArg(args) ?? '';
-    throw new ClientError(
-      `Invalid --timeout value: "${value}". Must be a positive number (seconds).`
-    );
-  }
+function assertValidTimeout(args: string[]): void {
+  const value = getTimeoutArg(args);
+  if (value !== undefined) parseTimeoutSecs(value);
 }
 
 /**
@@ -1768,7 +2006,7 @@ async function handleSessionCommands(session: string, rawArgs: string[]): Promis
   const argsSlice = args.slice(2);
   if (!hasSubcommand(args) && !argsSlice.includes('--help') && !argsSlice.includes('-h')) {
     const options = extractOptions(args);
-    assertValidTimeout(args, options.timeoutSecs);
+    assertValidTimeout(args);
     if (options.verbose) setVerbose(true);
     if (options.json) setJsonMode(true);
 
@@ -1786,7 +2024,7 @@ async function handleSessionCommands(session: string, rawArgs: string[]): Promis
   const toolHelpName = extractToolsCallHelpTarget(args);
   if (toolHelpName) {
     const options = extractOptions(args);
-    assertValidTimeout(args, options.timeoutSecs);
+    assertValidTimeout(args);
     if (options.verbose) setVerbose(true);
     if (options.json) setJsonMode(true);
     await tools.getTool(session, toolHelpName, {
@@ -1797,7 +2035,12 @@ async function handleSessionCommands(session: string, rawArgs: string[]): Promis
     return;
   }
 
-  const program = createSessionProgram();
+  // Help lists only what the session's server supports, as recorded at connect time, so it
+  // needs no request. Without a usable record (unknown session), it lists every command.
+  const isHelp = argsSlice.some((arg) => ['help', '--help', '-h'].includes(arg));
+  const sessionData = isHelp ? await getSession(session).catch(() => undefined) : undefined;
+
+  const program = createSessionProgram(sessionData);
   program.name(`mcpc ${session}`);
 
   // Override exit so Commander throws instead of calling process.exit()

@@ -15,10 +15,13 @@
  *                 unsupported-protocol-version error, proving that clients
  *                 talk pure 2026-07-28 to this server
  *     stateless - serve 2025-era requests statelessly (no session IDs)
+ *   WITH_EVENTS - declare the io.modelcontextprotocol/events extension with the event
+ *                 types of events.ts, driven by the emit-event and forget-events controls,
+ *                 and with a webhook receiver at /webhook/*
  *   NO_TASKS    - withhold the io.modelcontextprotocol/tasks extension, so
  *                 --task/--detach must refuse and slow-task runs synchronously
  *
- * Tasks: this server declares the 2026-07-28 tasks extension and answers a
+ * Tasks: this server declares the 2026-07-28 Tasks extension and answers a
  * `slow-task` call from a declaring client with a task handle
  * (`resultType: "task"`), then serves `tasks/get`, `tasks/cancel` and
  * `tasks/update` for it — the server-directed model of the extension, where
@@ -37,7 +40,7 @@
  */
 
 import {
-  Server,
+  McpServer,
   createMcpHandler,
   ProtocolError,
   MissingRequiredClientCapabilityError,
@@ -66,6 +69,7 @@ import {
   applyScopeGate,
   type ScopeGateConfig,
 } from './fixtures.js';
+import { createTestEvents } from './events.js';
 
 // Configuration from environment (same variables as index.ts)
 const PORT = parseInt(process.env.PORT || '13456', 10);
@@ -78,10 +82,11 @@ const EXPECTED_BEARER_TOKEN = process.env.EXPECTED_BEARER_TOKEN || '';
 const NO_TOOLS = process.env.NO_TOOLS === 'true';
 const NO_RESOURCES = process.env.NO_RESOURCES === 'true';
 const NO_PROMPTS = process.env.NO_PROMPTS === 'true';
-// Withhold the tasks extension, so `--task`/`--detach` must refuse
+// Withhold the Tasks extension, so `--task`/`--detach` must refuse
 const NO_TASKS = process.env.NO_TASKS === 'true';
 const NO_COMPLETIONS = process.env.NO_COMPLETIONS === 'true';
 const WITH_SKILLS = process.env.WITH_SKILLS === 'true';
+const testEvents = process.env.WITH_EVENTS === 'true' ? createTestEvents(PORT) : undefined;
 const WITH_OTHER_EXTENSIONS = process.env.WITH_OTHER_EXTENSIONS === 'true';
 const SKILLS_TAMPER = process.env.SKILLS_TAMPER;
 const WITH_OAUTH = process.env.WITH_OAUTH === 'true';
@@ -256,7 +261,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Answer a `slow-task` call from a client that declares the tasks extension with a task
+ * Answer a `slow-task` call from a client that declares the Tasks extension with a task
  * handle, or return `undefined` to let the SDK handler take the request.
  *
  * This is the one piece of the extension served outside the SDK: a `tools/call` handler
@@ -330,7 +335,7 @@ function shouldFail(): boolean {
 // request (the stateless 2026-07-28 serving model), so it must be cheap and
 // all mutable state must live at module level. `ctx` carries the HTTP request
 // the instance serves, when it is created for one.
-function createTestServer(ctx?: McpRequestContext): Server {
+function createTestServer(ctx?: McpRequestContext): McpServer {
   // Build capabilities based on env config. No `tasks` capability: the
   // 2025-11-25 experimental tasks moved to the io.modelcontextprotocol/tasks
   // extension in 2026-07-28, declared under `extensions` below.
@@ -349,14 +354,14 @@ function createTestServer(ctx?: McpRequestContext): Server {
   if (!NO_COMPLETIONS) {
     capabilities.completions = {};
   }
-  // Declare the skills extension, with directory reads, when skills are served.
+  // Declare the Skills extension, with directory reads, when skills are served.
   // Skills are modern-era only: the extension is specified against 2026-07-28 and
   // later, so index.ts (2025-11-25) serves none.
   if (WITH_SKILLS && !NO_RESOURCES) {
     capabilities.extensions = { 'io.modelcontextprotocol/skills': { directoryRead: true } };
   }
 
-  // Declare the tasks extension (served by the HTTP-level tasks layer, see above) unless
+  // Declare the Tasks extension (served by the HTTP-level tasks layer, see above) unless
   // a suite asked for a server without task support.
   if (!NO_TOOLS && !NO_TASKS) {
     capabilities.extensions = {
@@ -375,7 +380,8 @@ function createTestServer(ctx?: McpRequestContext): Server {
     };
   }
 
-  const server = new Server(
+  // Only McpServer takes extensions; everything else is registered on the server inside it
+  const mcpServer = new McpServer(
     {
       name: 'e2e-test-server',
       version: '2.0.0',
@@ -384,10 +390,12 @@ function createTestServer(ctx?: McpRequestContext): Server {
     },
     {
       capabilities,
+      ...(testEvents && { extensions: [testEvents.extension] }),
       instructions:
         'E2E test server for mcpc. Provides sample tools, resources, and prompts for testing.',
     }
   );
+  const { server } = mcpServer;
 
   // Tools (only register handlers if capability is enabled)
   if (!NO_TOOLS) {
@@ -650,7 +658,7 @@ function createTestServer(ctx?: McpRequestContext): Server {
     });
   }
 
-  return server;
+  return mcpServer;
 }
 
 // Create HTTP server with the MCP handler and control endpoints
@@ -764,6 +772,34 @@ async function main() {
           return;
         }
 
+        case 'emit-event': {
+          const emitted = testEvents?.emit(
+            url.searchParams.get('type') ?? '',
+            JSON.parse(url.searchParams.get('data') ?? '{}'),
+            Number(url.searchParams.get('ageMillis') ?? 0)
+          );
+          res.writeHead(emitted ? 200 : 404);
+          res.end(emitted ? 'Event emitted' : 'Unknown event type');
+          return;
+        }
+
+        case 'forget-events':
+          testEvents?.forgetOldEvents();
+          res.writeHead(200);
+          res.end('Old events forgotten');
+          return;
+
+        case 'add-webhook-secret':
+          testEvents?.webhook.addSecret(url.searchParams.get('secret') ?? '');
+          res.writeHead(200);
+          res.end('Webhook secret added');
+          return;
+
+        case 'webhook-events':
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(testEvents?.webhook.received ?? []));
+          return;
+
         case 'notify-resource-updated': {
           // Publish resources/updated for an arbitrary URI. Unlike the v1
           // server there is no "all sessions" fan-out to bypass: the bus
@@ -796,6 +832,21 @@ async function main() {
       if (handled) {
         return;
       }
+    }
+
+    // The user's webhook, played by this server too (see events.ts)
+    if (testEvents && url.pathname.startsWith('/webhook/')) {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const request = new Request(url, {
+        method: req.method ?? 'POST',
+        headers: req.headers as Record<string, string>,
+        body: Buffer.concat(chunks),
+      });
+      const response = await testEvents.webhook.receive(request);
+      res.writeHead(response.status);
+      res.end(await response.text());
+      return;
     }
 
     // Auth check

@@ -9,17 +9,40 @@ Each version opens with a one-line summary, which also opens its GitHub release.
 
 ## [Unreleased]
 
-Security hardening for sessions, stdio servers, OAuth and x402 (with a per-session spending budget), plus many connect, skills-get and crash-recovery fixes.
-
 ### Added
 
 - Step-up authorization ([MCP spec](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#step-up-authorization-flow)): a command the server answers with `403 insufficient_scope` now fails with exit code 4, names the missing scope and prints the exact `mcpc login <server> --scope "<current scopes plus the missing one>"` to run, instead of a generic "Insufficient scope" server error. The session stays usable for everything else.
 - `login` without `--scope` now asks the server which scopes it wants (the `scope` of its 401 `WWW-Authenticate` challenge, which the spec puts ahead of `scopes_supported`) and adds the scopes the profile already holds, so a re-login never drops a permission. `--scope` still requests exactly what you pass.
+- New `mcpc @session request <method>` command sends any JSON-RPC request, such as a vendor or draft method, and prints the server's result unchanged. Methods that need their own command (such as `tools/call`) or would disturb the session are refused.
+- New `events-list`, `events-get`, `events-poll` and `events-stream` commands for the MCP Events extension (MCP 2026-07-28 servers). Get the events since a cursor, wait for the next one, or print them as they arrive, no matter how the server delivers them.
+- New `events-subscribe` and `events-unsubscribe` commands register your own webhook for MCP events. `mcpc @session` lists the webhooks and when they expire.
+- `--timeout` and `x402 sign --expiry` also accept durations such as `30s`, `5m` or `1.5h`, and `logs --since` also accepts plain seconds.
+
+### Changed
+
+- `mcpc @session --help` now lists only the commands the session's server supports, under "Available commands". `mcpc --help` still lists all of them.
+
+### Fixed
+
+- Options that take a time now always fail on a value that is empty, zero, negative, not a duration or too long. Before, `mcpc @session --timeout` without a value was ignored, and `x402 sign --expiry 5m` meant 5 seconds.
+- The MCP proxy (`connect --proxy`) passes on the server's JSON-RPC errors with their own code, message and data. Before, every error reached its clients as code 2, an mcpc exit code.
+- Tool results and other server responses can now be up to 100 MB instead of 10 MB, so large images returned inline are no longer lost.
+- A one-off `--timeout` no longer applies to other commands running on the same session at the same time. Before, a command started while another one with `--timeout 5` was still running also timed out after 5 seconds.
+- `prompts-list` shows its usual list also when the server's first prompt takes no arguments. Before, it printed the raw fields of every prompt instead.
+- On Bun, commands no longer fail now and then with `ENOENT ... sessions.json` when several mcpc processes run at the same time.
+
+## [0.9.0] - 2026-12-26
+
+Security hardening for sessions, stdio servers, OAuth and x402, a per-session x402 spending budget, and many reliability fixes.
+
+### Added
+
 - New `connect --x402-budget <usd>` sets the most an x402 session may pay in total (`$10` when omitted). `mcpc` shows how much of it each session has used.
 
 ### Changed
 
-- Updated to MCP TypeScript SDK 2.5.0.
+- Updated to MCP TypeScript SDK 2.6.0.
+- Upgrading from 0.8 needs up to three one-time steps, each explained under Security below: run `mcpc @session restart` for every stdio session from the directory its server should run in; on Linux without a Secret Service, log in again and reconnect sessions created with `--header` or a stdio `env`; and run `mcpc login <server>` again for OAuth profiles created by 0.6.0 or earlier.
 
 ### Security
 
@@ -27,42 +50,44 @@ Security hardening for sessions, stdio servers, OAuth and x402 (with a per-sessi
 - A stdio server is now always restarted in the directory its session was connected from. Before, a session whose bridge had stopped was restarted by whichever `mcpc` command ran next, in that command's directory, so `node server.js` or `npx <pkg>` could run another directory's code with the session's `env` values. A stdio session created by an earlier version has no recorded directory and is no longer restarted automatically: run `mcpc @session restart` once from the directory its server should run in.
 - `connect` no longer re-points an existing session at a different server. Before, a session whose bridge was down was silently re-targeted while keeping its `--x402` and `--insecure` settings, MCP session id and resource-to-file syncs, and a config entry named after a session could take it over in a bulk `connect`. It is now refused: close the session first or use another name.
 - Reconnecting a session with `connect` applies exactly the options of that command. `--x402`, `--insecure`, `--proxy`, the profile and stored headers from an earlier connect are no longer kept when the new one does not ask for them.
-- x402: a session now pays at most its budget in total, `$10` by default or `connect --x402-budget <usd>`. Before, the server named the amount of every payment with no upper bound. A payment over the budget is refused with an error, and `mcpc` shows how much each session has used.
+- x402: a session now pays at most its budget in total (`connect --x402-budget <usd>`, `$10` by default), and a payment over it is refused. Before, the server named the amount of every payment with no upper bound.
 - x402: payments are made only for tool calls. A server answering the handshake, `tools/list` or the 30-second keepalive ping with HTTP 402 used to receive a signed payment for each, without any tool being called.
 - x402: only USDC is paid, an authorization is valid for at most 24 hours however long the server asks for, and `--x402` is refused for a bare `mcpc connect` (config auto-discovery).
 - On Linux without a Secret Service (headless servers, containers, CI), credentials and the x402 wallet are stored in the `0600` files under `~/.mcpc` again. In 0.8.0 they went to the kernel keyring, which is kept in memory only, so they were lost on reboot. On such a host, log in again after upgrading and reconnect sessions created with `--header` or a stdio `env` (`mcpc @session close`, then `connect`); an x402 wallet still in the kernel keyring is moved to `wallets.json` automatically.
 - OAuth profiles created by mcpc 0.6.0 or earlier are no longer refreshed: run `mcpc login <server>` once. Such a profile has no record of the authorization server that issued its tokens, so a refresh asked the MCP server where to send the refresh token, and a compromised server could name its own endpoint and collect it. Profiles created by 0.7.0 or later are unaffected.
-- A response over the 10 MB limit between mcpc and its background bridge is now an ordinary error that states the size and the limit. Before, any server could make mcpc stop a healthy session, start a new one and fetch the same oversized result again, and a tool call that did run was reported as "may or may not have executed". An oversized request is refused before it is sent.
+- A response over the 10 MB limit between mcpc and its background bridge is now an ordinary error that states the size and the limit. Before, any server could use one to make mcpc restart a healthy session and fetch the same oversized result again.
 - A server-issued `MCP-Session-Id` that looks like a command-line flag (for example `--insecure`) can no longer change how the session's bridge starts when the session is resumed.
 - `resources-subscribe` and `resources-read -o` write through a temporary file with an unguessable name that must not already exist, so a symlink planted in a shared target directory cannot redirect the server's content.
 - `connect --profile` with a lowercase `authorization` header is now refused like `Authorization`, instead of attaching both credentials. Header names are also compared case-insensitively when matching an existing session.
 - `mcpc login` now verifies the OAuth `state` parameter: a callback on the local redirect port that does not echo the value this login sent is ignored, so another page open in the browser can neither abort the login nor slip its own authorization code into the profile. A pasted callback URL is checked the same way. The existing client registration is also kept until the new login has succeeded, so cancelling a `login` no longer breaks token refresh for the profile it was replacing.
+- `login --grant id-jag` now refuses an enterprise IdP whose token endpoint is not HTTPS (loopback excepted), at login and when renewing the SSO session, and rejects an ID token that does not echo the login's `nonce`. Before, the IdP client secret and refresh token could be sent over plain HTTP, and a missing `nonce` was accepted.
+- `connect --proxy-bearer-token` is now compared in constant time.
 
 ### Fixed
 
+- The `--json` help of `mcpc grep` and `mcpc <@session> grep` now describes the object they print (`{ sessions, totalMatches }`, not an array of per-session results), and the one of `mcpc clean` lists `orphanedSockets` and `affectedSessions`.
 - Config files and `--schema` files saved with a UTF-8 byte order mark (Windows PowerShell 5.1, older Notepad) now load instead of failing as invalid JSON.
 - `mcpc login` no longer hangs after a successful login when the callback URL was pasted and stdin is a pipe that stays open (an agent harness, `ssh -T`, `docker exec -i`).
 - `mcpc @session restart` no longer reconnects a session without its `--header` values when they cannot be found in the keychain; it now stops with the same "Missing HTTP header(s)" error and recreate hint as an automatic restart, and leaves the session untouched.
 - A port, IP address or request id that merely contains `404` or `301`–`308` (for example a server on port `4040` or `3080`) is no longer read as an HTTP status. Before, such an error could mark a working session as expired, or be reported as a 404 or a redirect instead of a timeout.
 - OAuth profiles are no longer mixed up between `https://host:80` and `https://host`, or between `http://host:443` and `http://host`: a port is now dropped only when it is the default of the URL's own scheme.
-- `mcpc @session --timeout <seconds>` and `tools-call <tool> --help --timeout <seconds>` now reject a value that is not a positive number (for example `--timeout abc`), as every other command does, and accept the `--timeout=<seconds>` spelling instead of ignoring it. Before, the value was not checked and such a request timed out at once.
+- `mcpc @session --timeout <seconds>` and `tools-call <tool> --help --timeout <seconds>` now reject a value that is not a positive number (for example `--timeout abc`) and accept the `--timeout=<seconds>` spelling. Before, such a request timed out at once.
 - `grep -m/--max-results` with a value that is not a number (for example `-m abc` or `-m 5abc`) is now an error. Before, it hid every match and still exited with code 0.
-- `resources-read --raw` and `skills-get --raw` no longer append a newline to text content when piped or redirected, so saved files keep the original bytes and match skill manifest digests.
+- `resources-read --raw` and `skills-get --raw` no longer append a newline to text content when piped or redirected, so saved files keep the original bytes and match skill manifest digests. On a terminal the output still ends with a newline.
 - A restart or `close` no longer kills an unrelated process that was given a dead bridge's PID (after a reboot, for example). The recorded PID is signalled only when the bridge itself still answers; otherwise the session simply gets a new bridge.
 - `close`, `restart` and crash recovery now give the old bridge up to 10 seconds to finish its own shutdown before force-killing it, instead of one second, so a stdio server that is slow to exit is no longer orphaned and the request that ends the server-side session is no longer cut short.
 - `tools-call --schema` now finds the tool on any page of a paginated tool list, instead of reporting "Tool not found" for tools past the first page.
 - The fallback credentials file (`~/.mcpc/credentials.json`, used when no OS keychain is available) is now replaced atomically, so a crash mid-write can no longer lose every stored credential.
 - `connect` with several `-H`/`--header` options now stores and sends every header, not just the last one. (#490)
-- `connect --proxy [::1]:8080` now binds the proxy to the IPv6 address in brackets instead of failing with a misleading "port already in use" error. (#497)
-- `connect [::1]:8080` without a scheme now defaults to `http://` like `localhost`, the session list shows IPv6 proxy addresses in brackets, and `--proxy` reports why it cannot bind instead of always saying the port is in use. (#497)
+- IPv6 addresses in brackets now work in `connect`: `--proxy [::1]:8080` binds that address, `connect [::1]:8080` defaults to `http://` like `localhost`, and `--proxy` reports why it cannot bind instead of always saying the port is in use. (#497)
 - A server target without a scheme whose user info looks local, like `localhost:x@example.com`, now defaults to `https://` instead of `http://`. (#500)
 - `connect --proxy 8080x` and other ports with extra characters (`1e3`, `80.5`) are now rejected instead of silently binding the leading digits. (#503)
 - `logs --since 5` and other values that are neither a duration nor an ISO 8601 timestamp are now rejected instead of being read as a date in 2001. (#506)
-- After a crashed bridge resumes its MCP session, `tools-list`, `prompts-list`, `resources-list` and `resources-templates-list` list the server's items again instead of returning an empty list, `tools-get` finds the tool, and tool results are checked against their output schema again. The SDK client learns no server capabilities when it skips the handshake on resumption, so mcpc now gives it the ones saved at connect. (#484)
+- After a crashed bridge resumes its MCP session, `tools-list`, `prompts-list`, `resources-list` and `resources-templates-list` list the server's items again instead of returning an empty list, `tools-get` finds the tool, and tool results are checked against their output schema again. (#484)
 - After a crashed bridge resumes its MCP session, server notifications arrive again: `resources-subscribe` files keep syncing and `tools-list` picks up changes. Before, both silently went stale until `mcpc @session restart`.
 - `tools-get --schema` and `tools-call --schema` no longer report an unchanged tool as changed when a property's `type` is a list, such as `["string", "null"]`. (#521)
 - `skills-get` no longer refuses a skill whose `SKILL.md` frontmatter writes a character as an escape in a double-quoted string, such as `"caf\u00e9"`.
-- `logs --follow` no longer garbles a non-ASCII character (`é` shows as `��`) when a read of the growing log file ends between the bytes of that character. Each read was decoded on its own, so the split character was replaced on both sides.
+- `logs --follow` no longer garbles a non-ASCII character (`é` shows as `��`) when a read of the growing log file ends between the bytes of that character.
 - `skills-get` no longer rejects a skill whose frontmatter has a `|` or `>` block with blank lines, `#` lines or extra indentation: block scalars now read as YAML defines them, also as list items. (#508)
 
 ## [0.8.0] - 2026-11-04
@@ -157,7 +182,7 @@ MCP Skills extension, directory resources, OAuth sessions that survive token exp
 ### Changed
 
 - Session commands now also accept MCP's JSON-RPC method names (e.g. `tools/list`, `logging/setLevel`) as aliases for the hyphenated CLI form (`tools-list`, `logging-set-level`).
-- On servers using MCP 2026-07-28, `logging-set-level` returns an error (the protocol removed `logging/setLevel`) and the task commands (`tasks-list`, `tasks-get`, `tasks-result`, `tasks-cancel`, `tools-call --task/--detach`) report that the new tasks extension is not supported yet — they keep working unchanged on 2025-11-25 servers.
+- On servers using MCP 2026-07-28, `logging-set-level` returns an error (the protocol removed `logging/setLevel`) and the task commands (`tasks-list`, `tasks-get`, `tasks-result`, `tasks-cancel`, `tools-call --task/--detach`) report that the new Tasks extension is not supported yet — they keep working unchanged on 2025-11-25 servers.
 - `mcpc @session` now reports the connection on one line — `MCP: version 2025-11-25 / Streamable HTTP (stateless)` — naming the protocol (the label was just `Protocol:`) and the transport carrying it. `--json` gained the matching `_mcpc.transport` field next to `_mcpc.stateless`.
 - `mcpc @session` no longer suggests commands that cannot work on a 2026-07-28 connection: the `logging` and `tasks` capabilities are flagged as era-limited, and `logging-set-level` / `tasks-*` are left out of the suggested commands.
 - `tools-call --task/--detach` against a server that does not support task-augmented tool calls now fails instead of printing a warning and running the tool synchronously. The flags change the shape of the output, so the fallback left `--detach` callers parsing a `taskId` that was never there, with exit code 0.
@@ -275,7 +300,7 @@ MCP Skills extension, directory resources, OAuth sessions that survive token exp
 
 ### Added
 
-- New **[EXPERIMENTAL]** `skills-list` and `skills-get` commands implementing the draft MCP skills extension (`io.modelcontextprotocol/skills`, [SEP-2640](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2640)). Marked experimental because the spec is still in draft and the index shape, recognized types, and capability key may change. Skills are discovered via the well-known `skill://index.json` resource, falling back to scanning `skill://*/SKILL.md` URIs. Supports all three SEP-2640 index entry types: `skill-md`, `archive` (`.tar.gz`/`.zip` bundles), and `mcp-resource-template`. Entries with unrecognized `type` values are skipped per spec. `skills-get <name>` reads a skill's `SKILL.md`; pass `--raw` to print just the markdown for piping to LLMs or files. The session overview lists `skills` under capabilities when a server advertises the extension under either `capabilities.extensions` (per spec) or `capabilities.experimental` (the SDK-preserved escape hatch). JSON shape: `[{ name, description, type, url }]` for `skills-list`, full `ReadResourceResult` for `skills-get`.
+- New **[EXPERIMENTAL]** `skills-list` and `skills-get` commands implementing the draft MCP Skills extension (`io.modelcontextprotocol/skills`, [SEP-2640](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2640)). Marked experimental because the spec is still in draft and the index shape, recognized types, and capability key may change. Skills are discovered via the well-known `skill://index.json` resource, falling back to scanning `skill://*/SKILL.md` URIs. Supports all three SEP-2640 index entry types: `skill-md`, `archive` (`.tar.gz`/`.zip` bundles), and `mcp-resource-template`. Entries with unrecognized `type` values are skipped per spec. `skills-get <name>` reads a skill's `SKILL.md`; pass `--raw` to print just the markdown for piping to LLMs or files. The session overview lists `skills` under capabilities when a server advertises the extension under either `capabilities.extensions` (per spec) or `capabilities.experimental` (the SDK-preserved escape hatch). JSON shape: `[{ name, description, type, url }]` for `skills-list`, full `ReadResourceResult` for `skills-get`.
 - `mcpc connect` (with no arguments) now auto-discovers standard MCP config files (`.mcp.json`, `mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `~/.claude.json`, Claude Desktop, Windsurf, Kiro, etc.) in the current directory and home directory, and connects every server defined across them. Entries with duplicate session names are deduplicated (project-scoped files win over global ones). VS Code's `"servers"` key is also supported.
 - `mcpc connect` auto-connects to `mcp.apify.com` as `@apify` when the `APIFY_API_TOKEN` environment variable is set, using it as a Bearer token. Existing live sessions are reused without restart.
 - `mcpc x402 sign` supports the x402 `upto` scheme alongside `exact`. Use `--scheme <auto|upto|exact>` to pick a preference (default `auto` prefers `upto`, falls back to `exact`). The signer auto-grants a one-time `USDC.approve(PERMIT2, MAX_UINT256)` allowance on first upto sign; pass `--no-approve` to skip.
@@ -541,7 +566,8 @@ MCP Skills extension, directory resources, OAuth sessions that survive token exp
 - Interactive shell mode
 - JSON output mode for scripting
 
-[Unreleased]: https://github.com/apify/mcpc/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/apify/mcpc/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/apify/mcpc/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/apify/mcpc/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/apify/mcpc/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/apify/mcpc/compare/v0.5.0...v0.6.0

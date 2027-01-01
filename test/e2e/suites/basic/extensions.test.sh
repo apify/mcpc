@@ -11,7 +11,7 @@
 # has clients declare support in the `extensions` field of the client capabilities —
 # `_meta["io.modelcontextprotocol/clientCapabilities"]` on every 2026-07-28 request, the
 # `initialize` capabilities on 2025-11-25. Each extension defines its own settings object;
-# the two auth extensions and the tasks extension define none, so each is declared as `{}`.
+# the two auth extensions, Tasks and Events define none, so each is declared as `{}`.
 
 source "$(dirname "$0")/../../lib/framework.sh"
 test_init "basic/extensions"
@@ -60,10 +60,11 @@ run_mcpc "$SESSION" tools-call echo message:=hi
 assert_success
 CLIENT_CAPS=$(server_get_client_capabilities)
 assert_json_eq "$CLIENT_CAPS" '.capabilities.extensions | keys | sort | join(",")' \
-  "io.modelcontextprotocol/enterprise-managed-authorization,io.modelcontextprotocol/oauth-client-credentials,io.modelcontextprotocol/tasks"
+  "io.modelcontextprotocol/enterprise-managed-authorization,io.modelcontextprotocol/events,io.modelcontextprotocol/oauth-client-credentials,io.modelcontextprotocol/tasks"
 assert_json_eq "$CLIENT_CAPS" '.capabilities.extensions["io.modelcontextprotocol/oauth-client-credentials"] | tojson' "{}"
 assert_json_eq "$CLIENT_CAPS" '.capabilities.extensions["io.modelcontextprotocol/enterprise-managed-authorization"] | tojson' "{}"
 assert_json_eq "$CLIENT_CAPS" '.capabilities.extensions["io.modelcontextprotocol/tasks"] | tojson' "{}"
+assert_json_eq "$CLIENT_CAPS" '.capabilities.extensions["io.modelcontextprotocol/events"] | tojson' "{}"
 test_pass
 
 test_case "mcpc does not declare extensions it does not implement or that servers declare"

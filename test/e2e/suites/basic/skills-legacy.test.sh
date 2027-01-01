@@ -14,7 +14,7 @@ start_test_server WITH_SKILLS=true
 
 SESSION=$(session_name "skills-legacy")
 
-test_case "setup: connect to a 2025-era server declaring the skills extension"
+test_case "setup: connect to a 2025-era server declaring the Skills extension"
 run_mcpc connect "$TEST_SERVER_URL" "$SESSION" --header "X-Test: true"
 assert_success
 _SESSIONS_CREATED+=("$SESSION")
@@ -25,6 +25,27 @@ run_mcpc "$SESSION"
 assert_success
 assert_not_contains "$STDOUT" "mcpc $SESSION skills-list"
 assert_not_contains "$STDOUT" "resources-directory-read"
+test_pass
+
+test_case "session help lists only the commands this connection supports"
+run_mcpc "$SESSION" --help
+assert_success
+assert_contains "$STDOUT" "Available commands:"
+assert_contains "$STDOUT" "tools-list"
+assert_contains "$STDOUT" "logging-set-level"
+assert_not_contains "$STDOUT" "skills-list"
+assert_not_contains "$STDOUT" "resources-directory-read"
+assert_not_contains "$STDOUT" "server-discover"
+HELP_OUTPUT="$STDOUT"
+run_mcpc "$SESSION" help
+assert_success
+assert_eq "$STDOUT" "$HELP_OUTPUT" "help and --help output should match"
+test_pass
+
+test_case "an unlisted command still has its own help"
+run_mcpc "$SESSION" skills-list --help
+assert_success
+assert_contains "$STDOUT" "Usage: mcpc $SESSION skills-list"
 test_pass
 
 test_case "skills-list explains that the extension needs 2026-07-28"

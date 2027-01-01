@@ -17,7 +17,7 @@ universal programming interface there is: the UNIX shell.
 
 **Key features:**
 
-- 🔧 [**Full MCP support**](#mcp-support) - Tools, Resources, Prompts, Tasks, Skills, Completions, Notifications, over both stdio and Streamable HTTP.
+- 🔧 [**Full MCP support**](#mcp-support) - Tools, Resources, Prompts, Tasks, Skills, Events, Completions, Notifications, over both stdio and Streamable HTTP.
 - 🔄 **Persistent sessions** - Keep connections to multiple servers alive in parallel, whether the server protocol is stateful or stateless.
 - 🗺️ **Progressive tool discovery** - Find relevant MCP tools on the fly to save tokens and increase accuracy.
 - 🔌 **Code mode** - JSON output composes with `jq`, `xargs`, and shell pipelines for MCP workflows as shell scripts.
@@ -167,7 +167,7 @@ Options:
   --json                         Output in JSON format for scripting
   --verbose                      Enable debug logging
   --profile <name>               OAuth profile for the server ("default" if not provided)
-  --timeout <seconds>            Request timeout in seconds (default: 60)
+  --timeout <time>               Request timeout, in seconds or like 5m (default: 60)
   --max-chars <n>                Truncate output to n characters (ignored in --json mode)
   --insecure                     Skip TLS certificate verification (for self-signed certs)
   -v, --version                  Output the version number
@@ -194,9 +194,16 @@ MCP session commands (after connecting):
   <@session> resources-directory-read <uri>
   <@session> skills-list
   <@session> skills-get <skill> [file] [--raw]
+  <@session> events-list [--full]
+  <@session> events-get <name>
+  <@session> events-poll <name> [arg:=val ... | <json>] [--cursor <cursor>] [--wait]
+  <@session> events-stream <name> [arg:=val ... | <json>] [--cursor <cursor>]
+  <@session> events-subscribe <name> <url> [arg:=val ... | <json>] --secret <secret>
+  <@session> events-unsubscribe <name> <url> [arg:=val ... | <json>]
   <@session> logging-set-level <level>
   <@session> ping
   <@session> server-discover
+  <@session> request <method> [param:=val ... | <json> | <stdin]
   <@session> logs [-n N] [--follow] [--since 1h]
 
 Run "mcpc" without arguments to show active sessions and OAuth profiles.
@@ -207,6 +214,9 @@ Agent guide: mcpc help --skill
 
 [REFERENCE.md](docs/REFERENCE.md) collects the full `--help` output of every command in one page.
 In your terminal, run `mcpc help <command>` to see the same help for a single command.
+
+Options that take a `<time>` accept seconds (`90`) or a number with a unit: `s`, `m`, `h`, `d` or `w`
+(`30s`, `1.5h`, `7d`).
 
 ### General actions
 
@@ -901,11 +911,11 @@ mcpc x402 sign <base64-payment-required>
 # Override the amount (in USD, e.g. 2.50 = $2.50)
 mcpc x402 sign <base64-payment-required> --amount 2.50
 
-# Override the expiry (in seconds from now)
-mcpc x402 sign <base64-payment-required> --expiry 7200
+# Override the expiry (time from now)
+mcpc x402 sign <base64-payment-required> --expiry 2h
 
 # Combine overrides and use JSON output
-mcpc x402 sign <base64-payment-required> --amount 1.00 --expiry 3600 --json
+mcpc x402 sign <base64-payment-required> --amount 1.00 --expiry 1h --json
 ```
 
 **Options:**
@@ -913,7 +923,7 @@ mcpc x402 sign <base64-payment-required> --amount 1.00 --expiry 3600 --json
 | Option               | Description                                                             |
 | -------------------- | ----------------------------------------------------------------------- |
 | `--amount <usd>`     | Override the payment amount in USD (e.g. `0.50` for $0.50)              |
-| `--expiry <seconds>` | Override the payment expiry in seconds from now (e.g. `3600`)           |
+| `--expiry <time>`    | Override the payment expiry, from now, in seconds or like `1h`          |
 | `--scheme <val>`     | Scheme preference: `auto` (default, upto > exact), `upto`, or `exact`   |
 | `--no-approve`       | For `upto`, skip checking and auto-approving on-chain Permit2 allowance |
 
@@ -1042,11 +1052,12 @@ Where `mcpc` stands on each part of the MCP specification:
 | 🔄 [**Sessions**](#sessions)                         | ✅ Supported (with automatic keepalive)                           |
 | 📖 [**Server instructions**](#server-instructions)   | ✅ Supported                                                      |
 | 🔧 [**Tools**](#tools)                               | ✅ Supported (incl. list changed notifications)                   |
-| ⏳ [**Async tasks**](#async-tasks)                   | ✅ Supported (2025-11-25 core tasks and the 2026-07-28 tasks extension) |
+| ⏳ [**Async tasks**](#async-tasks)                   | ✅ Supported (2025-11-25 core tasks and the 2026-07-28 Tasks extension) |
 | 💬 [**Prompts**](#prompts)                           | ✅ Supported (incl. list changed notifications)                   |
 | 📦 [**Resources**](#resources)                       | ✅ Supported (incl. subscriptions and list changed notifications) |
-| 🧠 [**Skills**](#skills)                             | ✅ Supported (skills extension, 2026-07-28 servers)              |
-| 📝 [**Logging**](#server-logs)                       | ⚠️ Deprecated (removed by MCP 2026-07-28)                         |
+| 🧠 [**Skills**](#skills)                             | ✅ Supported (Skills extension, 2026-07-28 servers)              |
+| 📡 [**Events**](#events)                             | ✅ Supported (Events extension, 2026-07-28 servers)              |
+| 📝 [**Logging**](#server-logs)                       | ✅ Supported (2025-11-25 and older servers only)                  |
 | 🔔 [**Notifications**](#list-change-notifications)   | ✅ Supported                                                       |
 | 📄 [**Pagination**](#pagination)                     | ✅ Supported                                                       |
 | 🏓 [**Ping**](#ping)                                 | ✅ Supported                                                       |
@@ -1073,10 +1084,10 @@ client and server capabilities. Where `mcpc` stands on the
 | [Skills](https://modelcontextprotocol.io/extensions/skills/overview)                                           | ✅ `skills-list`, `skills-get`, `resources-directory-read` on MCP 2026-07-28 servers ([details](#skills)) |
 | [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)                                           | ❌ Interactive HTML interfaces have no equivalent on a terminal                |
 | [Tasks](https://modelcontextprotocol.io/extensions/tasks/overview)                                             | ✅ `tools-call --task/--detach`, `tasks-get`, `tasks-result`, `tasks-cancel`, `tasks-list` on MCP 2026-07-28 servers ([details](#async-tasks)) |
-| [Events](https://github.com/modelcontextprotocol/ext-events)                                                   | 🚧 Not supported yet, planned                                                  |
+| [Events](https://github.com/modelcontextprotocol/ext-events)                                                   | ✅ `events-list`, `events-get`, `events-poll`, `events-stream`, `events-subscribe`, `events-unsubscribe` on MCP 2026-07-28 servers ([details](#events)) |
 
-The two auth extensions and tasks are the ones a client declares: `mcpc` declares all three to
-every server it connects to, so a server can tell what this client can do before any token is
+The two auth extensions, Tasks and Events are the ones a client declares: `mcpc` declares all four
+to every server it connects to, so a server can tell what this client can do before any token is
 issued, and can answer a tool call with a task handle. Skills is declared by servers only — a
 client issues `skills/list` and `skills/get` once it sees that declaration. `mcpc @session` lists
 what a server declares in return, and says which of those `mcpc` can use.
@@ -1303,6 +1314,72 @@ Skills appear under capabilities in `mcpc @session` output when a server declare
 input — `mcpc` only reads and prints it; it never executes hooks, scripts, or other frontmatter-declared
 behavior, and `allowed-tools` grants nothing.
 
+### Events
+
+Instead of asking a server again and again whether something has happened, let it tell you. Servers with
+the [MCP Events extension](https://github.com/modelcontextprotocol/ext-events) publish event types, such
+as a finished build or a new message:
+
+```bash
+# List the event types, then see the arguments and payload of one
+mcpc @ci events-list
+mcpc @ci events-get build.finished
+
+# Print events as they arrive, until Ctrl+C or --timeout
+mcpc @ci events-stream build.finished branch:=main
+mcpc --json @ci events-stream build.finished --timeout 8h >> builds.jsonl
+
+# Wait for the next event, then exit
+mcpc @ci events-poll build.finished --wait --timeout 10m
+
+# Get what is new since the last call
+cursor=$(mcpc --json @ci events-poll build.finished | jq -r .cursor)
+mcpc --json @ci events-poll build.finished --cursor "$cursor"
+```
+
+`events-stream` and `events-poll` work the same whether the server delivers the events by polling or by a
+push stream, so there is nothing to look up first.
+
+- **`events-poll`** returns `{ events, cursor }`. Pass the cursor to the next call to get the events that
+  came in between. Without `--cursor` it starts from now: no past events, only the cursor for the next call.
+- **`events-stream`** prints one event per line, and nothing else, to stdout. To continue later, pass the
+  `cursor` of the last event to `--cursor`.
+- **`--max-age <time>`** skips events after the cursor that are older than this, for example
+  `--max-age 1h` after a long break.
+
+#### Webhooks
+
+Event types marked `[webhook]` in `events-list` can also be sent to an HTTPS endpoint of yours, with no
+`mcpc` running:
+
+```bash
+WEBHOOK_SECRET="whsec_$(openssl rand -base64 32)"   # give it to your endpoint first
+mcpc @ci events-subscribe build.finished https://example.com/hook branch:=main \
+  --secret "$WEBHOOK_SECRET" --ttl 1d
+mcpc @ci events-unsubscribe build.finished https://example.com/hook branch:=main
+```
+
+The server signs its requests with the secret, as described by
+[Standard Webhooks](https://www.standardwebhooks.com). Before the first event it may send a signed
+`{ "type": "verification", "challenge": "..." }`, which your endpoint must answer with
+`{ "challenge": "..." }`. `mcpc @ci` lists the subscriptions made in the session and when they expire.
+
+#### Limitations
+
+- **New extension**: it needs MCP `2026-07-28` or later, and both the extension and its support in the MCP
+  SDK are experimental, so details may change.
+- **Nothing is collected in the background**: a session gets events only while `events-stream` or
+  `events-poll` runs. What came in between is available through `--cursor`, for as long as the server
+  keeps it.
+- **Not every event type can be replayed**: when `cursor` is `null`, the server keeps no past events, and
+  those between two commands or during a lost connection are gone. Use `events-stream`, or a webhook.
+- **Events may repeat**: after `events-stream --cursor`, skip the `eventId`s you have already seen.
+- **Webhooks are yours to run and renew**: `mcpc` only registers them. The server decides when a
+  subscription expires, whatever `--ttl` says, and `mcpc` does not renew it: run the same
+  `events-subscribe` again in time. Closing the session does not end it, but its list is lost.
+- **Webhooks need authentication**: servers offer them only to clients that are logged in.
+- **The [MCP proxy](#mcp-proxy) does not pass events on.**
+
 ### List change notifications
 
 When connected via a [session](#sessions), `mcpc` automatically handles `list_changed`
@@ -1379,6 +1456,26 @@ when it was created, this is a live request. Protocol `2026-07-28` introduced
 `server/discover`, so the command fails on `2025-11-25` (and older) connections, where the
 `initialize` handshake carries the same information — run `mcpc @apify` there instead.
 
+### Raw requests
+
+For vendor or draft methods that `mcpc` has no command for, or to see exactly what a server
+answers, send any JSON-RPC request with its `params` in the same form as tool arguments:
+
+```bash
+mcpc @apify request acme/search query:=hello limit:=10
+echo '{"query":"hello"}' | mcpc @apify request acme/search
+mcpc @apify request tools/list --json    # one page, exactly as the server sent it
+```
+
+The `result` is printed without any validation or changes. If the server answers with a JSON-RPC
+error, `--json` includes its original `code`, `message` and `data` under `rpcError`.
+
+Some methods are refused. Those that make the server act or change state and have a command of
+their own (such as `tools/call`) only work through that command, so `request` cannot be used to get
+around a permission rule on `tools-call`. Messages that belong to the session itself (`initialize`,
+`subscriptions/listen`, `notifications/*`) would disturb its shared connection. `mcpc` never sends a
+raw request twice: if the connection breaks midway, it reports that the outcome is unknown.
+
 ### Async tasks
 
 MCP servers can execute tools as [async tasks](https://modelcontextprotocol.io/specification/latest/basic/utilities/tasks)
@@ -1417,8 +1514,8 @@ Tasks exist in two forms, and `mcpc` speaks both behind the same commands:
 - On MCP `2025-11-25` servers tasks are part of the core protocol. The server advertises the
   `tasks` capability, `tools-list` and `tools-get` flag per-tool support as `[task:optional]`,
   `[task:required]` or `[task:forbidden]`, and the client asks for a task with `--task`.
-- On MCP `2026-07-28` servers tasks are the [`io.modelcontextprotocol/tasks`](https://modelcontextprotocol.io/extensions/tasks/overview)
-  extension, which `mcpc` declares on every request. Task creation is the **server's** call:
+- On MCP `2026-07-28` servers tasks are the [Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview)
+  (`io.modelcontextprotocol/tasks`), which `mcpc` declares on every request. Task creation is the **server's** call:
   a server that declares the extension may answer any `tools-call` with a task, which `mcpc`
   then polls (at the interval the server asks for) until the result is in — with or without
   `--task`. Conversely, a `--detach` call the server chooses to run synchronously prints the
@@ -1666,29 +1763,29 @@ See [CONTRIBUTING](./CONTRIBUTING.md) for development setup, architecture overvi
 
 <!-- Stars, contributors, commits, and activity as of 2026-12-13. -->
 
-| Tool                                                                                                                | MCP        | Active | Lang   | Stars | Commits | Contrib | Tools | Resources | Prompts | Tasks | Skills | Code mode | Sessions | OAuth | Client creds | Enterprise auth | Stdio | HTTP | Tool search | x402 | LLM |
-| ------------------------------------------------------------------------------------------------------------------- | ---------- | ------ | ------ | ----: | ------: | ------: | ----- | --------- | ------- | ----- | ------ | --------- | -------- | ----- | ------------ | --------------- | ----- | ---- | ----------- | ---- | --- |
-| **[apify/mcpc](https://github.com/apify/mcpc)**                                                                     | 2026-07-28 | ✅     | TS     |  1.1k |     855 |      25 | ✅    | ✅        | ✅      | ✅    | ✅     | ✅        | ✅       | ✅    | ✅           | ✅              | ✅    | ✅   | ✅          | ✅   | —   |
-| [modelcontextprotocol/inspector (mcpdo)](https://github.com/modelcontextprotocol/inspector/tree/main/clients/mcpdo) | 2026-07-28 | ✅     | TS     | 11.5k |    5416 |     140 | ✅    | ✅        | ✅      | ✅    | ✅     | —         | ✅       | ✅    | —            | ✅              | ✅    | ✅   | —           | —    | —   |
-| [openclaw/mcporter](https://github.com/openclaw/mcporter)                                                           | 2026-07-28 | ✅     | TS     |  5.2k |    1052 |      72 | ✅    | ✅        | —       | —     | —      | ✅        | ✅       | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
-| [openai/mcpfs](https://github.com/openai/mcpfs)                                                                     | 2026-07-28 | ✅     | Rust   |  3.9k |       1 |       1 | ✅    | ✅        | —       | —     | ✅     | ✅        | ✅       | —     | —            | —               | ✅    | ✅   | ✅          | —    | —   |
-| [knowsuchagency/mcp2cli](https://github.com/knowsuchagency/mcp2cli)                                                 | 2025-11-25 | ✅     | Python |  2.5k |     221 |      28 | ✅    | ✅        | ✅      | —     | —      | ✅        | ✅       | ✅    | ✅           | —               | ✅    | ✅   | ✅          | —    | —   |
-| [f/mcptools](https://github.com/f/mcptools)                                                                         | 2024-11-05 | ⚠️    | Go     |  1.6k |     174 |      16 | ✅    | ✅        | ✅      | —     | —      | ✅        | —        | —     | —            | —               | ✅    | ✅   | —           | —    | —   |
-| [philschmid/mcp-cli](https://github.com/philschmid/mcp-cli)                                                         | 2025-11-25 | ⚠️    | TS     |  1.3k |      30 |       2 | ✅    | —         | —       | —     | —      | ✅        | ✅       | —     | —            | —               | ✅    | ✅   | ✅          | —    | —   |
-| [adhikasp/mcp-client-cli](https://github.com/adhikasp/mcp-client-cli)                                               | 2025-06-18 | ⚠️    | Python |   675 |     113 |       5 | ✅    | —         | —       | —     | —      | —         | —        | —     | —            | —               | ✅    | —    | —           | —    | ✅  |
-| [thellimist/clihub](https://github.com/thellimist/clihub)                                                           | 2025-11-25 | ⚠️    | Go     |   670 |      60 |       1 | ✅    | —         | —       | —     | —      | —         | —        | ✅    | ✅           | —               | ✅    | ✅   | ✅          | —    | —   |
-| [activeing123/mcptoon](https://github.com/activeing123/mcptoon)                                                     | 2026-07-28 | ✅     | Python |   451 |     594 |       6 | ✅    | —         | —       | —     | —      | ✅        | —        | —     | —            | —               | ✅    | ✅   | —           | —    | —   |
-| [wong2/mcp-cli](https://github.com/wong2/mcp-cli)                                                                   | 2025-11-25 | ⚠️    | JS     |   446 |      67 |       7 | ✅    | ✅        | ✅      | —     | —      | —         | —        | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
-| [avelino/mcp](https://github.com/avelino/mcp)                                                                       | 2026-07-28 | ✅     | Rust   |    86 |     169 |      11 | ✅    | ✅        | ✅      | —     | —      | —         | —        | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
-| [mcpshim/mcpshim](https://github.com/mcpshim/mcpshim)                                                               | 2025-11-25 | ⚠️    | Go     |    67 |      17 |       1 | ✅    | —         | —       | —     | —      | ✅        | ✅       | ✅    | —            | —               | —     | ✅   | ✅          | —    | —   |
-| [lydakis/mcpx](https://github.com/lydakis/mcpx)                                                                     | 2026-07-28 | ✅     | Go     |    56 |     123 |       3 | ✅    | —         | —       | —     | —      | ✅        | ✅       | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
-| [arcadeai-labs/mcpx](https://github.com/arcadeai-labs/mcpx)                                                         | 2026-07-28 | ✅     | TS     |    37 |     124 |       3 | ✅    | ✅        | ✅      | ✅    | —      | ✅        | —        | ✅    | —            | —               | ✅    | ✅   | ✅          | —    | —   |
-| [mcp2cli/source-code](https://github.com/mcp2cli/source-code)                                                       | 2026-07-28 | ✅     | Rust   |    17 |     120 |       3 | ✅    | ✅        | ✅      | ✅    | —      | ✅        | ✅       | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
-| [EstebanForge/mcp-cli-ent](https://github.com/EstebanForge/mcp-cli-ent)                                             | 2026-07-28 | ✅     | Go     |    15 |      70 |       2 | ✅    | —         | —       | —     | —      | ✅        | ✅       | —     | —            | —               | ✅    | ✅   | ✅          | —    | —   |
-| [domdomegg/call-mcp](https://github.com/domdomegg/call-mcp)                                                         | 2025-11-25 | ✅     | TS     |     5 |      58 |       3 | ✅    | —         | —       | —     | —      | ✅        | —        | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
-| [ConsulTent/mcpcli](https://github.com/ConsulTent/mcpcli)                                                           | 2026-07-28 | ✅     | Go     |     0 |     152 |       3 | ✅    | ✅        | ✅      | —     | —      | —         | —        | ✅    | ✅           | —               | ✅    | ✅   | —           | —    | —   |
+| Tool                                                                                                                | MCP version | Active | Lang   | Stars | Commits | Contrib | Tools | Resources | Prompts | Tasks | Skills | Code mode | Sessions | OAuth | Client creds | Enterprise auth | Stdio | HTTP | Tool search | x402 | LLM |
+| ------------------------------------------------------------------------------------------------------------------- | ----------- | ------ | ------ | ----: | ------: | ------: | ----- | --------- | ------- | ----- | ------ | --------- | -------- | ----- | ------------ | --------------- | ----- | ---- | ----------- | ---- | --- |
+| **[apify/mcpc](https://github.com/apify/mcpc)**                                                                     | 2026-07-28  | ✅     | TS     |  1.1k |     855 |      25 | ✅    | ✅        | ✅      | ✅    | ✅     | ✅        | ✅       | ✅    | ✅           | ✅              | ✅    | ✅   | ✅          | ✅   | —   |
+| [modelcontextprotocol/inspector (mcpdo)](https://github.com/modelcontextprotocol/inspector/tree/main/clients/mcpdo) | 2026-07-28  | ✅     | TS     | 11.5k |    5416 |     140 | ✅    | ✅        | ✅      | ✅    | ✅     | —         | ✅       | ✅    | —            | ✅              | ✅    | ✅   | —           | —    | —   |
+| [openclaw/mcporter](https://github.com/openclaw/mcporter)                                                           | 2026-07-28  | ✅     | TS     |  5.2k |    1052 |      72 | ✅    | ✅        | —       | —     | —      | ✅        | ✅       | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
+| [openai/mcpfs](https://github.com/openai/mcpfs)                                                                     | 2026-07-28  | ✅     | Rust   |  3.9k |       1 |       1 | ✅    | ✅        | —       | —     | ✅     | ✅        | ✅       | —     | —            | —               | ✅    | ✅   | ✅          | —    | —   |
+| [knowsuchagency/mcp2cli](https://github.com/knowsuchagency/mcp2cli)                                                 | 2025-11-25  | ✅     | Python |  2.5k |     221 |      28 | ✅    | ✅        | ✅      | —     | —      | ✅        | ✅       | ✅    | ✅           | —               | ✅    | ✅   | ✅          | —    | —   |
+| [f/mcptools](https://github.com/f/mcptools)                                                                         | 2024-11-05  | ⚠️    | Go     |  1.6k |     174 |      16 | ✅    | ✅        | ✅      | —     | —      | ✅        | —        | —     | —            | —               | ✅    | ✅   | —           | —    | —   |
+| [philschmid/mcp-cli](https://github.com/philschmid/mcp-cli)                                                         | 2025-11-25  | ⚠️    | TS     |  1.3k |      30 |       2 | ✅    | —         | —       | —     | —      | ✅        | ✅       | —     | —            | —               | ✅    | ✅   | ✅          | —    | —   |
+| [adhikasp/mcp-client-cli](https://github.com/adhikasp/mcp-client-cli)                                               | 2025-06-18  | ⚠️    | Python |   675 |     113 |       5 | ✅    | —         | —       | —     | —      | —         | —        | —     | —            | —               | ✅    | —    | —           | —    | ✅  |
+| [thellimist/clihub](https://github.com/thellimist/clihub)                                                           | 2025-11-25  | ⚠️    | Go     |   670 |      60 |       1 | ✅    | —         | —       | —     | —      | —         | —        | ✅    | ✅           | —               | ✅    | ✅   | ✅          | —    | —   |
+| [activeing123/mcptoon](https://github.com/activeing123/mcptoon)                                                     | 2026-07-28  | ✅     | Python |   451 |     594 |       6 | ✅    | —         | —       | —     | —      | ✅        | —        | —     | —            | —               | ✅    | ✅   | —           | —    | —   |
+| [wong2/mcp-cli](https://github.com/wong2/mcp-cli)                                                                   | 2025-11-25  | ⚠️    | JS     |   446 |      67 |       7 | ✅    | ✅        | ✅      | —     | —      | —         | —        | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
+| [avelino/mcp](https://github.com/avelino/mcp)                                                                       | 2026-07-28  | ✅     | Rust   |    86 |     169 |      11 | ✅    | ✅        | ✅      | —     | —      | —         | —        | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
+| [mcpshim/mcpshim](https://github.com/mcpshim/mcpshim)                                                               | 2025-11-25  | ⚠️    | Go     |    67 |      17 |       1 | ✅    | —         | —       | —     | —      | ✅        | ✅       | ✅    | —            | —               | —     | ✅   | ✅          | —    | —   |
+| [lydakis/mcpx](https://github.com/lydakis/mcpx)                                                                     | 2026-07-28  | ✅     | Go     |    56 |     123 |       3 | ✅    | —         | —       | —     | —      | ✅        | ✅       | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
+| [arcadeai-labs/mcpx](https://github.com/arcadeai-labs/mcpx)                                                         | 2026-07-28  | ✅     | TS     |    37 |     124 |       3 | ✅    | ✅        | ✅      | ✅    | —      | ✅        | —        | ✅    | —            | —               | ✅    | ✅   | ✅          | —    | —   |
+| [mcp2cli/source-code](https://github.com/mcp2cli/source-code)                                                       | 2026-07-28  | ✅     | Rust   |    17 |     120 |       3 | ✅    | ✅        | ✅      | ✅    | —      | ✅        | ✅       | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
+| [EstebanForge/mcp-cli-ent](https://github.com/EstebanForge/mcp-cli-ent)                                             | 2026-07-28  | ✅     | Go     |    15 |      70 |       2 | ✅    | —         | —       | —     | —      | ✅        | ✅       | —     | —            | —               | ✅    | ✅   | ✅          | —    | —   |
+| [domdomegg/call-mcp](https://github.com/domdomegg/call-mcp)                                                         | 2025-11-25  | ✅     | TS     |     5 |      58 |       3 | ✅    | —         | —       | —     | —      | ✅        | —        | ✅    | —            | —               | ✅    | ✅   | —           | —    | —   |
+| [ConsulTent/mcpcli](https://github.com/ConsulTent/mcpcli)                                                           | 2026-07-28  | ✅     | Go     |     0 |     152 |       3 | ✅    | ✅        | ✅      | —     | —      | —         | —        | ✅    | ✅           | —               | ✅    | ✅   | —           | —    | —   |
 
-**Legend:** ✅ = supported, ⚠️ = stale (no commits in 3+ months), **MCP** = latest [MCP protocol version](https://modelcontextprotocol.io/specification/latest/basic/index#protocol-version) the client supports, per its pinned SDK/own implementation, **Commits** = total commits, **Contrib** = contributors, **Tasks** = [async tasks](https://modelcontextprotocol.io/specification/latest/basic/utilities/tasks), **Skills** = [skills extension](https://modelcontextprotocol.io/extensions/skills/overview), **Client creds** = [OAuth client credentials](https://modelcontextprotocol.io/extensions/auth/oauth-client-credentials) extension (machine-to-machine login, no browser), **Enterprise auth** = [enterprise-managed authorization](https://modelcontextprotocol.io/extensions/auth/enterprise-managed-authorization) extension (ID-JAG issued by a corporate IdP), **x402** = [x402 payment protocol](https://www.x402.org/) support, **LLM** = requires/uses an LLM.
+**Legend:** ✅ = supported, ⚠️ = stale (no commits in 3+ months), **MCP version** = latest [MCP protocol version](https://modelcontextprotocol.io/specification/latest/basic/index#protocol-version) the client supports, per its pinned SDK/own implementation, **Commits** = total commits, **Contrib** = contributors, **Tasks** = [async tasks](https://modelcontextprotocol.io/specification/latest/basic/utilities/tasks), **Skills** = [Skills extension](https://modelcontextprotocol.io/extensions/skills/overview), **Client creds** = [OAuth client credentials](https://modelcontextprotocol.io/extensions/auth/oauth-client-credentials) extension (machine-to-machine login, no browser), **Enterprise auth** = [enterprise-managed authorization](https://modelcontextprotocol.io/extensions/auth/enterprise-managed-authorization) extension (ID-JAG issued by a corporate IdP), **x402** = [x402 payment protocol](https://www.x402.org/) support, **LLM** = requires/uses an LLM.
 
 **Notes:**
 

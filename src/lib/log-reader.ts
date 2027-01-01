@@ -220,37 +220,10 @@ export async function readRecentLogLines(
 }
 
 /**
- * Parse a duration shorthand like "30s", "5m", "2h", "1d", "1w" into milliseconds.
- * Returns null for unparseable input.
+ * Parse an ISO 8601 timestamp, as accepted by `--since`.
+ * Returns null if the input is anything else.
  */
-export function parseDurationMillis(input: string): number | null {
-  const m = /^(\d+)\s*(s|sec|secs|m|min|mins|h|hr|hrs|d|day|days|w|wk|wks)$/i.exec(input.trim());
-  if (!m || !m[1] || !m[2]) return null;
-  const n = parseInt(m[1], 10);
-  const unit = m[2].toLowerCase();
-  const SEC_MILLIS = 1000;
-  const MIN_MILLIS = 60 * SEC_MILLIS;
-  const HOUR_MILLIS = 60 * MIN_MILLIS;
-  const DAY_MILLIS = 24 * HOUR_MILLIS;
-  const WEEK_MILLIS = 7 * DAY_MILLIS;
-  if (unit.startsWith('s')) return n * SEC_MILLIS;
-  if (unit.startsWith('mi') || unit === 'm') return n * MIN_MILLIS;
-  if (unit.startsWith('h')) return n * HOUR_MILLIS;
-  if (unit.startsWith('d')) return n * DAY_MILLIS;
-  if (unit.startsWith('w')) return n * WEEK_MILLIS;
-  return null;
-}
-
-/**
- * Resolve `--since <value>` to an absolute Date.
- * Accepts duration shorthand (treated as relative to now) or an ISO 8601 timestamp.
- * Returns null if the input cannot be parsed.
- */
-export function resolveSince(input: string): Date | null {
-  const millis = parseDurationMillis(input);
-  if (millis !== null) {
-    return new Date(Date.now() - millis);
-  }
+export function parseIsoTimestamp(input: string): Date | null {
   // Date.parse also accepts non-ISO values, e.g. "5" as May 2001.
   if (!ISO_DATE_RE.test(input)) return null;
   const t = Date.parse(input);

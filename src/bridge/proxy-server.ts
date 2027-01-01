@@ -25,13 +25,15 @@ import {
   ListPromptsRequestSchema,
   GetPromptRequestSchema,
   CompleteRequestSchema,
+  ErrorCode,
   SetLevelRequestSchema,
   PingRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { McpClient } from '../core/mcp-client.js';
 import type { ServerCapabilities } from '../lib/types.js';
+import { isMcpError } from '../lib/errors.js';
 import { createLogger } from '../lib/logger.js';
-import { formatHostPort } from '../lib/utils.js';
+import { formatHostPort, timingSafeStringEqual } from '../lib/utils.js';
 
 const logger = createLogger('proxy-server');
 
@@ -185,7 +187,8 @@ export class ProxyServer {
       }
 
       const providedToken = authHeader.slice(7); // Remove 'Bearer ' prefix
-      if (providedToken !== bearerToken) {
+      // Constant-time: the proxy may be bound to a non-loopback interface.
+      if (!timingSafeStringEqual(providedToken, bearerToken)) {
         logger.debug('Invalid bearer token');
         res.writeHead(403, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Forbidden: Invalid bearer token' }));
@@ -295,53 +298,68 @@ export class ProxyServer {
    * Register MCP request handlers that forward to upstream client
    */
   private registerHandlers(mcpServer: MCPServer, client: McpClient, completions: boolean): void {
+    // The server's JSON-RPC error goes back as the server sent it. What the client throws
+    // wraps it in an McpError, whose `code` is an mcpc exit code.
+    const forward = async <T>(request: Promise<T>): Promise<T> => {
+      try {
+        return await request;
+      } catch (error) {
+        const details = isMcpError(error) ? error.details : undefined;
+        const { code, message, data } = client.jsonRpcErrorOf(
+          (details as { originalError?: unknown } | undefined)?.originalError
+        ) ?? { code: ErrorCode.InternalError, message: (error as Error).message };
+        // The SDK answers with these three properties of whatever a handler throws
+        throw Object.assign(new Error(message), { code, data });
+      }
+    };
+
     // Ping
     mcpServer.setRequestHandler(PingRequestSchema, async () => {
-      await client.ping();
+      await forward(client.ping());
       return {};
     });
 
     // Tools
     mcpServer.setRequestHandler(ListToolsRequestSchema, async (request) => {
-      return await client.listTools(request.params?.cursor);
+      return await forward(client.listTools(request.params?.cursor));
     });
 
     mcpServer.setRequestHandler(CallToolRequestSchema, async (request) => {
-      return await client.callTool(request.params.name, request.params.arguments);
+      return await forward(client.callTool(request.params.name, request.params.arguments));
     });
 
     // Resources
     mcpServer.setRequestHandler(ListResourcesRequestSchema, async (request) => {
-      return await client.listResources(request.params?.cursor);
+      return await forward(client.listResources(request.params?.cursor));
     });
 
     mcpServer.setRequestHandler(ListResourceTemplatesRequestSchema, async (request) => {
-      return await client.listResourceTemplates(request.params?.cursor);
+      return await forward(client.listResourceTemplates(request.params?.cursor));
     });
 
     mcpServer.setRequestHandler(ReadResourceRequestSchema, async (request) => {
-      return await client.readResource(request.params.uri);
+      return await forward(client.readResource(request.params.uri));
     });
 
     // Prompts
     mcpServer.setRequestHandler(ListPromptsRequestSchema, async (request) => {
-      return await client.listPrompts(request.params?.cursor);
+      return await forward(client.listPrompts(request.params?.cursor));
     });
 
     mcpServer.setRequestHandler(GetPromptRequestSchema, async (request) => {
-      return await client.getPrompt(request.params.name, request.params.arguments);
+      return await forward(client.getPrompt(request.params.name, request.params.arguments));
     });
 
     // Completions (the SDK refuses this handler unless the capability was declared above)
     if (completions) {
       mcpServer.setRequestHandler(CompleteRequestSchema, async (request) => {
-        return await client.complete(request.params);
+        return await forward(client.complete(request.params));
       });
     }
 
     // Logging
     mcpServer.setRequestHandler(SetLevelRequestSchema, async (request) => {
-      await client.setLoggingLevel(request.params.level);
+      await forward(client.setLoggingLevel(request.params.level));
       return {};
     });
   }

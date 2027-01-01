@@ -242,6 +242,21 @@ assert_failure
 assert_contains "$STDERR" "Invalid --timeout"
 test_pass
 
+# Test: all options that take a time reject the same values
+for value in "" 0 -5 -5m NaN 5x 9999d; do
+  test_case "time options reject \"$value\""
+  run_mcpc @nonexistent tools-list --timeout "$value"
+  assert_failure
+  assert_contains "$STDERR" "Invalid --timeout value: \"$value\""
+  run_mcpc @nonexistent events-poll build.finished --cursor c --max-age "$value"
+  assert_failure
+  assert_contains "$STDERR" "Invalid --max-age value: \"$value\""
+  run_mcpc x402 sign payment --expiry "$value"
+  assert_failure
+  assert_contains "$STDERR" "Invalid --expiry value: \"$value\""
+  test_pass
+done
+
 # Test: non-existent config file via connect command
 test_case "non-existent config file fails"
 run_mcpc connect "/nonexistent/config-$RANDOM.json:fs" "@test-session-$RANDOM"

@@ -22,7 +22,7 @@ import {
 import type { AuthProfile, IdJagCredentials } from '../types.js';
 import { AuthError } from '../errors.js';
 import { proxyFetch } from '../proxy.js';
-import { normalizeServerUrl } from '../utils.js';
+import { normalizeServerUrl, timingSafeStringEqual } from '../utils.js';
 import { createLogger } from '../logger.js';
 import { describeAuthError } from './client-credentials.js';
 import {
@@ -33,7 +33,11 @@ import {
 } from './id-jag.js';
 import { storeKeychainIdJagCredentials } from './keychain.js';
 import { getAuthProfile, saveAuthProfile } from './profiles.js';
-import { discoverAuthServerMetadata, getOAuthServerUrl } from './oauth-utils.js';
+import {
+  assertSecureTokenEndpoint,
+  discoverAuthServerMetadata,
+  getOAuthServerUrl,
+} from './oauth-utils.js';
 import { runInteractiveAuthorization, findCallbackPort } from './oauth-flow.js';
 
 const logger = createLogger('id-jag-login');
@@ -120,6 +124,20 @@ async function checkServerSupportsIdJag(serverUrl: string): Promise<string | und
 }
 
 /**
+ * Require the ID token to carry the `nonce` this login sent (OIDC Core §3.1.3.7):
+ * a token without one, or one that cannot be decoded, was not issued for this
+ * authorization request and is rejected like a mismatched one.
+ */
+export function assertIdTokenNonce(idToken: string, expectedNonce: string): void {
+  const nonce = decodeJwtPayload<IdTokenClaims>(idToken)?.nonce;
+  if (typeof nonce !== 'string' || !timingSafeStringEqual(nonce, expectedNonce)) {
+    throw new AuthError(
+      'Enterprise IdP returned an ID token with a missing or mismatched nonce — aborting login'
+    );
+  }
+}
+
+/**
  * Run OIDC authorization-code + PKCE SSO at the enterprise IdP and exchange the
  * code for tokens. Returns the ID token and, when granted, the IdP refresh token.
  */
@@ -137,6 +155,9 @@ async function performIdpSso(
         `/.well-known/openid-configuration or /.well-known/oauth-authorization-server).`
     );
   }
+  // The code exchange below carries the authorization code, the PKCE verifier and
+  // the IdP client secret: refuse a plaintext endpoint before opening the browser.
+  assertSecureTokenEndpoint(tokenEndpoint);
 
   // PKCE (S256) + `state` for CSRF protection + `nonce` echoed into the ID token.
   const codeVerifier = randomBytes(32).toString('base64url');
@@ -204,10 +225,7 @@ async function performIdpSso(
         `(requested: "${opts.idpScope || DEFAULT_IDP_SCOPE}").`
     );
   }
-  const claims = decodeJwtPayload<IdTokenClaims>(tokens.id_token);
-  if (claims?.nonce && claims.nonce !== nonce) {
-    throw new AuthError('Enterprise IdP returned an ID token with a mismatched nonce — aborting');
-  }
+  assertIdTokenNonce(tokens.id_token, nonce);
 
   const result: { idToken: string; idpRefreshToken?: string; idpTokenEndpoint: string } = {
     idToken: tokens.id_token,

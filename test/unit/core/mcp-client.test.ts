@@ -18,6 +18,7 @@ import {
   isUnknownTaskError,
   taskPollDelayMillis,
 } from '../../../src/core/mcp-client.js';
+import { runWithRequestTimeout } from '../../../src/core/request-timeout.js';
 import type { CreatedTaskShim } from '../../../src/core/tasks-result-shim.js';
 import { ServerError } from '../../../src/lib/errors.js';
 import { Logger } from '../../../src/lib/logger.js';
@@ -265,7 +266,7 @@ describe('removed protocol methods are rejected per era', () => {
     expect(stubSdkClient.setLoggingLevel).not.toHaveBeenCalled();
   });
 
-  it('refuses task requests on a modern server that does not declare the tasks extension', async () => {
+  it('refuses task requests on a modern server that does not declare the Tasks extension', async () => {
     // The CLI appends ". For details, run: ..." to the message, so a nested wrapper
     // (and a trailing period) would render as "Failed to list tasks: This server ...s.."
     const client = await connectClient({ era: 'modern' });
@@ -326,10 +327,10 @@ describe('removed protocol methods are rejected per era', () => {
   });
 });
 
-describe('tasks extension (2026-07-28)', () => {
+describe('Tasks extension (2026-07-28)', () => {
   const createdAt = '2026-09-23T10:00:00Z';
 
-  /** A modern connection to a server that declares the tasks extension. */
+  /** A modern connection to a server that declares the Tasks extension. */
   async function connectDeclaringClient(): Promise<McpClient> {
     stubSdkClient.getServerCapabilities = vi
       .fn()
@@ -662,6 +663,60 @@ describe('ping', () => {
     await client.ping();
     expect(stubSdkClient.discover).toHaveBeenCalled();
     expect(stubSdkClient.ping).not.toHaveBeenCalled();
+  });
+});
+
+describe('per-request timeout (--timeout)', () => {
+  /** The timeout each call of an SDK client method was given, in call order. */
+  function timeoutsOf(method: string): number[] {
+    const { calls } = (stubSdkClient[method] as ReturnType<typeof vi.fn>).mock;
+    return calls.map((args) => (args.at(-1) as { timeout: number }).timeout);
+  }
+
+  it('applies to its own request only, not to one running at the same time', async () => {
+    const client = await connectClient({});
+
+    await Promise.all([
+      runWithRequestTimeout(2_000, () => client.callTool('a')),
+      client.callTool('b'),
+      runWithRequestTimeout(5_000, () => client.callTool('c')),
+    ]);
+
+    expect(timeoutsOf('callTool')).toEqual([2_000, 60_000, 5_000]);
+  });
+
+  it('still applies to later calls of a request when a shorter one ends in between', async () => {
+    const client = await connectClient({});
+    let endShortRequest!: () => void;
+    const shortRequestEnded = new Promise<void>((resolve) => (endShortRequest = resolve));
+
+    const long = runWithRequestTimeout(120_000, async () => {
+      await client.ping();
+      await shortRequestEnded;
+      await client.ping();
+    });
+    await runWithRequestTimeout(5_000, () => client.ping());
+    endShortRequest();
+    await long;
+
+    expect(timeoutsOf('ping')).toEqual([120_000, 5_000, 120_000]);
+  });
+
+  it('does not stick to a listen stream that outlives the request', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = await connectClient({ era: 'modern' });
+      const subscription = makeSubscription(['res://a']);
+      listenQueue = [subscription, makeSubscription(['res://a'])];
+      await runWithRequestTimeout(2_000, () => client.subscribeResource('res://a'));
+
+      subscription.drop('remote');
+      await vi.advanceTimersByTimeAsync(1_100);
+
+      expect(timeoutsOf('listen')).toEqual([2_000, 60_000]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

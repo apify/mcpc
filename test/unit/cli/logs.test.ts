@@ -104,9 +104,23 @@ describe('showLogs (CLI command)', () => {
 
   it('errors with a friendly message on invalid --since', async () => {
     await seedSession('@x');
-    await expect(
-      showLogs('@x', { outputMode: 'human' as OutputMode, since: 'not-a-date' })
-    ).rejects.toThrow(/Invalid --since value/);
+    for (const since of ['not-a-date', '', '0', '-5m', '9999d']) {
+      await expect(showLogs('@x', { outputMode: 'human' as OutputMode, since })).rejects.toThrow(
+        /Invalid --since value/
+      );
+    }
+  });
+
+  it('reads a --since without a unit as seconds', async () => {
+    await seedSession('@x');
+    const line = (ageSecs: number, msg: string): string =>
+      `[${new Date(Date.now() - ageSecs * 1000).toISOString()}] [INFO] [test] ${msg}\n`;
+    await writeFile(join(homeDir, 'logs', 'bridge-@x.log'), line(300, 'old') + line(5, 'new'));
+    const out = await capture(() =>
+      showLogs('@x', { outputMode: 'human' as OutputMode, since: '90' })
+    );
+    expect(out.stdout).toContain('new');
+    expect(out.stdout).not.toContain('old');
   });
 
   it('writes header to stderr and lines to stdout in human mode', async () => {

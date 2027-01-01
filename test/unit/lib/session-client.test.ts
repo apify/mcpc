@@ -70,6 +70,18 @@ describe('SessionClient.withRetry', () => {
     expect(restartBridge).not.toHaveBeenCalled();
   });
 
+  it('does not re-send a raw request after a socket failure', async () => {
+    const bridge = fakeBridgeClient(async () => {
+      throw new NetworkError('Connection closed');
+    });
+    const client = new SessionClient('@test', bridge);
+
+    await expect(client.request('acme/run', { a: 1 })).rejects.toThrow(/may or may not/);
+    expect(bridge.request).toHaveBeenCalledTimes(1);
+    expect(restartBridge).toHaveBeenCalledTimes(1);
+    expect(replacementRequest).not.toHaveBeenCalled();
+  });
+
   it('does not restart or retry on an IPC timeout (idempotent op)', async () => {
     const bridge = fakeBridgeClient(async () => {
       throw new IpcTimeoutError('Request timeout: listTools');
