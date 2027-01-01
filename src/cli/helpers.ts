@@ -14,6 +14,7 @@ import { getAuthProfile } from '../lib/auth/profiles.js';
 import { formatSessionLine } from './output.js';
 import { DEFAULT_AUTH_PROFILE } from '../lib/auth/oauth-utils.js';
 import { parseHeaderFlags } from './parser.js';
+import { createElicitHandler, isElicitationInteractive } from './elicit-prompt.js';
 
 const logger = createLogger('cli');
 
@@ -207,5 +208,17 @@ export async function withMcpClient<T>(
   // Use session client (SessionClient implements IMcpClient interface)
   const sessionOpts =
     options.timeoutSecs !== undefined ? { timeoutSecs: options.timeoutSecs } : undefined;
-  return await withSessionClient(target, (client) => callback(client, context), sessionOpts);
+  return await withSessionClient(
+    target,
+    (client) => {
+      // Any command can make the server ask for input, in a session connected with --elicit
+      const handler = createElicitHandler({
+        sessionName: target,
+        server: session?.server.url ?? session?.server.command,
+      });
+      client.setElicitHandler(handler, { interactive: isElicitationInteractive() });
+      return callback(client, context);
+    },
+    sessionOpts
+  );
 }

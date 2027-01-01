@@ -94,6 +94,8 @@ const { version: mcpcVersion } = createRequire(import.meta.url)('../../package.j
   version: string;
 };
 import { ProxyServer } from './proxy-server.js';
+import { ElicitationBroker, type ElicitationScope } from './elicitation.js';
+import { elicitationErrorHint } from '../lib/elicitation.js';
 import type { ProxyConfig } from '../lib/types.js';
 // x402 modules pull in the bundled viem (~1 MB of crypto code) — import types
 // only here and load the implementations lazily at the x402-gated call sites.
@@ -128,6 +130,7 @@ interface BridgeOptions {
   /** x402 scheme preference; presence enables x402 auto-payment, absence disables. */
   x402?: X402SchemePreference;
   insecure?: boolean; // Skip TLS certificate verification
+  elicitation?: boolean; // Let the server ask the user for input (connect --elicit)
 }
 
 /**
@@ -176,6 +179,9 @@ class BridgeProcess {
   // Resource→file sync for resources-subscribe (created once the MCP client connects)
   private resourceSync: ResourceSyncManager | null = null;
 
+  // Routes the server's elicitations to the CLI (only with connect --elicit)
+  private elicitation: ElicitationBroker | null = null;
+
   // Handshake results persisted at the original connect, used only when this bridge
   // resumed a server-side session: resumption skips `initialize`, so the SDK client
   // reports no serverInfo/capabilities/instructions of its own (see #325).
@@ -222,6 +228,14 @@ class BridgeProcess {
 
     if (options.verbose) {
       setVerbose(true);
+    }
+
+    if (options.elicitation) {
+      this.elicitation = new ElicitationBroker({
+        sendToSocket: (socket, message) => this.sendResponse(socket, message),
+        logger: createLogger('elicitation'),
+        getDefaultTimeoutMillis: () => this.client?.getDefaultRequestTimeoutMillis() ?? 0,
+      });
     }
   }
 
@@ -760,10 +774,12 @@ class BridgeProcess {
       });
     }
 
+    const { elicitation } = this;
     const clientConfig: CreateMcpClientOptions = {
       clientInfo: { name: 'mcpc', version: mcpcVersion },
       serverConfig,
-      capabilities: buildClientCapabilities(),
+      capabilities: buildClientCapabilities({ elicitation: elicitation !== null }),
+      ...(elicitation && { elicitationHandler: (request) => elicitation.handle(request) }),
       // Pass auth provider for automatic token refresh (HTTP transport only)
       ...(this.authProvider && { authProvider: this.authProvider }),
       // Pass session ID for resumption (HTTP transport only)
@@ -842,6 +858,16 @@ class BridgeProcess {
     this.client.getSDKClient().setNotificationHandler('notifications/message', (notification) => {
       logger.info('[server log]', notification.params);
     });
+
+    // How a 2025-11-25 server says that a browser step is finished (2026-07-28 has no such
+    // notification, there the repeated request tells)
+    if (elicitation) {
+      this.client
+        .getSDKClient()
+        .setNotificationHandler('notifications/elicitation/complete', (notification) => {
+          elicitation.handleComplete(notification.params.elicitationId);
+        });
+    }
 
     // Resource→file sync (resources-subscribe): load persisted subscriptions and
     // re-sync local files when the server announces a resource changed. Per the MCP
@@ -1082,6 +1108,10 @@ class BridgeProcess {
     }
     if (serverDetails.capabilities) {
       proxyOptions.capabilities = serverDetails.capabilities;
+    }
+    const { elicitation } = this;
+    if (elicitation) {
+      proxyOptions.runForwarded = (fn) => elicitation.runExternal(fn);
     }
 
     this.proxyServer = new ProxyServer(proxyOptions);
@@ -1390,6 +1420,9 @@ class BridgeProcess {
       logger.error('Socket error:', error);
       this.connections.delete(socket);
     });
+
+    // Follows 'end' as well as 'error'
+    socket.on('close', () => this.elicitation?.handleSocketClosed(socket));
   }
 
   /**
@@ -1451,6 +1484,12 @@ class BridgeProcess {
             }
           } else {
             throw new ClientError('Missing x402Wallet in set-x402-wallet message');
+          }
+          break;
+
+        case 'elicit-response':
+          if (message.elicitResponse) {
+            this.elicitation?.handleResponse(socket, message.elicitResponse);
           }
           break;
 
@@ -1587,6 +1626,47 @@ class BridgeProcess {
       logger.debug(`  token expires in: ${expiresInSecs} seconds`);
     }
 
+    const scope = this.beginElicitationScope(socket, message);
+    try {
+      await (scope
+        ? scope.run(() => this.forwardMcpRequest(socket, message, scope))
+        : this.forwardMcpRequest(socket, message));
+    } finally {
+      scope?.end();
+    }
+  }
+
+  /** Make the elicitations a request causes reach the CLI that sent it. */
+  private beginElicitationScope(
+    socket: Socket,
+    { id, method, params, elicit, timeoutSecs }: IpcMessage
+  ): ElicitationScope | undefined {
+    if (!this.elicitation || id === undefined) return undefined;
+    const { useTask, taskId } = (params ?? {}) as { useTask?: boolean; taskId?: unknown };
+    const scope = this.elicitation.beginRequest({
+      id,
+      socket,
+      elicit,
+      timeoutMillis: timeoutSecs === undefined ? undefined : timeoutSecs * 1000,
+      isTask: method === 'pollTask' || (method === 'callTool' && useTask === true),
+    });
+    if ((method === 'pollTask' || method === 'getTaskResult') && typeof taskId === 'string') {
+      scope.addTaskId(taskId);
+    }
+    return scope;
+  }
+
+  /**
+   * Call the MCP client method a request names and send the CLI its result or error
+   */
+  private async forwardMcpRequest(
+    socket: Socket,
+    message: IpcMessage,
+    elicitationScope?: ElicitationScope
+  ): Promise<void> {
+    if (!this.client) {
+      throw new NetworkError('MCP client not connected');
+    }
     try {
       let result: unknown;
 
@@ -1625,7 +1705,7 @@ class BridgeProcess {
           };
 
           // Helper to execute the tool call (used for initial attempt and 402 retry)
-          // Capture client ref — guaranteed non-null by check at top of handleMcpRequest
+          // Capture client ref — guaranteed non-null by the check above
           const client = this.client;
 
           // Refuse --task/--detach unless this connection can really run tasks. The CLI
@@ -1658,6 +1738,7 @@ class BridgeProcess {
 
               // Task-augmented tool call: stream updates to requesting socket
               const onUpdate = (update: TaskUpdate): void => {
+                elicitationScope?.addTaskId(update.taskId);
                 if (message.id) {
                   this.sendResponse(socket, {
                     type: 'task-update',
@@ -1982,7 +2063,7 @@ class BridgeProcess {
       // visible when the CLI (or test) checks sessions.json immediately after
       await this.handlePossibleExpiration(error as Error);
 
-      this.sendError(socket, error as Error, message.id);
+      this.sendError(socket, error as Error, message.id, this.elicitationHint(error as Error));
     }
   }
 
@@ -2194,10 +2275,21 @@ class BridgeProcess {
     socket.write(data);
   }
 
+  /** What to add to an error that was caused by the server wanting to ask for input. */
+  private elicitationHint(error: Error): string | undefined {
+    const { details } = error as { details?: { originalError?: unknown } };
+    const original = error instanceof RpcError ? error.rpcError : details?.originalError;
+    return elicitationErrorHint(original, error.message, {
+      sessionName: this.options.sessionName,
+      server: this.options.serverConfig.url,
+      elicitation: this.elicitation !== null,
+    });
+  }
+
   /**
    * Send an error response to the CLI
    */
-  private sendError(socket: Socket, error: Error, id?: string): void {
+  private sendError(socket: Socket, error: Error, id?: string, hint?: string): void {
     const message: IpcMessage = {
       type: 'response',
       error: {
@@ -2209,7 +2301,7 @@ class BridgeProcess {
               : error instanceof AuthError
                 ? 4
                 : 2,
-        message: error.message,
+        message: hint ? `${error.message}\n\n${hint}` : error.message,
         ...(error instanceof RpcError && { rpcError: error.rpcError }),
       },
     };
@@ -2266,6 +2358,9 @@ class BridgeProcess {
       this.keepaliveInterval = null;
       logger.debug('Keepalive interval stopped');
     }
+
+    // Withdraw open prompts while the CLI and the server can still be told
+    this.elicitation?.shutdown();
 
     // Stop proxy server if running
     if (this.proxyServer) {
@@ -2337,7 +2432,7 @@ async function main(): Promise<void> {
 
   if (args.length < 2) {
     console.error(
-      'Usage: node dist/bridge/index.js <sessionName> <transportConfigJson> [--verbose] [--profile <name>] [--proxy-host <host>] [--proxy-port <port>] [--mcp-session-id=<id>] [--protocol-version <version>] [--x402 <auto|upto|exact>] [--insecure]'
+      'Usage: node dist/bridge/index.js <sessionName> <transportConfigJson> [--verbose] [--profile <name>] [--proxy-host <host>] [--proxy-port <port>] [--mcp-session-id=<id>] [--protocol-version <version>] [--x402 <auto|upto|exact>] [--elicit] [--insecure]'
     );
     process.exit(1);
   }
@@ -2394,6 +2489,9 @@ async function main(): Promise<void> {
     x402 = value as X402SchemePreference;
   }
 
+  // Parse --elicit flag (let the server ask the user for input)
+  const elicitation = args.includes('--elicit');
+
   // Parse --insecure flag (skip TLS certificate verification)
   const insecure = args.includes('--insecure');
 
@@ -2421,6 +2519,9 @@ async function main(): Promise<void> {
     }
     if (x402) {
       bridgeOptions.x402 = x402;
+    }
+    if (elicitation) {
+      bridgeOptions.elicitation = true;
     }
     if (insecure) {
       bridgeOptions.insecure = true;

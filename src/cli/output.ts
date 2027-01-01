@@ -1619,9 +1619,14 @@ export function formatTask(task: AnyTask, options: { sessionName?: string } = {}
         const method = (request as { method?: unknown } | null)?.method;
         return typeof method === 'string' ? method : 'unknown request';
       });
+      const canAnswer = methods.length > 0 && methods.every((m) => m === 'elicitation/create');
+      const hint = canAnswer
+        ? `run: mcpc ${options.sessionName ?? '@session'} tasks-result ${task.taskId}, ` +
+          'in a session connected with --elicit'
+        : 'mcpc cannot answer this; cancel the task or wait';
       lines.push(
         `${chalk.bold('Waiting for:')} ${methods.join(', ') || 'client input'} ` +
-          chalk.dim('(mcpc cannot answer input requests; cancel the task or wait)')
+          chalk.dim(`(${hint})`)
       );
     }
     if (task.status === 'completed' && task.result) {
@@ -2327,6 +2332,14 @@ export function formatServerDetails(
   // Server info
   if (serverInfo) {
     lines.push(...formatServerIdentity(serverInfo));
+    lines.push('');
+  }
+
+  // Whether the server may ask for input (connect --elicit), as the running bridge declared it
+  if (details.clientCapabilities?.elicitation) {
+    lines.push(
+      chalk.bold('Elicitation:') + ` on ${chalk.dim('(the server can ask you for input)')}`
+    );
     lines.push('');
   }
 

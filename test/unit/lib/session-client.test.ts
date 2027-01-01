@@ -17,6 +17,7 @@ const restartBridge = vi.fn(async () => ({ pid: 4242 }));
 const updateSession = vi.fn(async () => {});
 const connect = vi.fn(async () => {});
 const replacementRequest = vi.fn(async () => ({ tools: [] }));
+const replacementSetElicitHandler = vi.fn();
 
 vi.mock('../../../src/lib/bridge-manager.js', () => ({
   restartBridge: (...args: unknown[]) => restartBridge(...(args as [])),
@@ -33,6 +34,7 @@ vi.mock('../../../src/lib/bridge-client.js', () => ({
     connect = connect;
     close = vi.fn(async () => {});
     request = replacementRequest;
+    setElicitHandler = replacementSetElicitHandler;
     on = vi.fn();
     removeListener = vi.fn();
   },
@@ -56,6 +58,26 @@ beforeEach(() => {
   updateSession.mockClear();
   connect.mockClear();
   replacementRequest.mockClear();
+  replacementSetElicitHandler.mockClear();
+});
+
+describe('SessionClient.setElicitHandler', () => {
+  it('also applies to the bridge that replaces a crashed one', async () => {
+    const setElicitHandler = vi.fn();
+    const bridge = {
+      ...fakeBridgeClient(async () => {
+        throw new NetworkError('Connection closed');
+      }),
+      setElicitHandler,
+    } as unknown as BridgeClient;
+    const client = new SessionClient('@test', bridge);
+    const handler = vi.fn();
+    client.setElicitHandler(handler, { interactive: true });
+    expect(setElicitHandler).toHaveBeenCalledWith(handler, { interactive: true });
+
+    await client.listTools();
+    expect(replacementSetElicitHandler).toHaveBeenCalledWith(handler, { interactive: true });
+  });
 });
 
 describe('SessionClient.withRetry', () => {

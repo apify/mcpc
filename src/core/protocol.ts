@@ -98,19 +98,29 @@ export function tasksListUnavailableMessage(protocolVersion?: string): string {
 }
 
 /**
- * Explain why a task that asks for input cannot make progress with mcpc: it never
- * prompts (design rule — no unexpected interaction loops), so the elicitation or sampling
- * request a task surfaces via `inputRequests` has no one to answer it. `methods` names the
+ * Explain why a 2026-07-28 task that asks for input got no answer. Without `--elicit` the
+ * session answers nothing. With it, the task either wants something else than an elicitation
+ * (mcpc has no LLM for sampling), or nobody was attached to be asked. `methods` names the
  * outstanding requests so the user can tell what the server wanted.
  *
  * Same no-trailing-period convention as above.
  */
-export function taskInputRequiredMessage(taskId: string, methods: readonly string[]): string {
+export function taskInputRequiredMessage(
+  taskId: string,
+  methods: readonly string[],
+  elicitationEnabled = false
+): string {
   const wanted = methods.length > 0 ? ` (${methods.join(', ')})` : '';
+  const onlyElicitation = methods.every((method) => method === 'elicitation/create');
+  const reason = !onlyElicitation
+    ? `which mcpc cannot provide (it has no LLM)`
+    : elicitationEnabled
+      ? `and nobody was there to answer. To answer it, run tasks-result ${taskId} in a terminal`
+      : `which this session does not provide: connect it with --elicit to be asked`;
   return (
-    `Task ${taskId} is waiting for input from the client${wanted}, which mcpc cannot provide ` +
-    `(it never prompts and has no LLM). The task stays on the server until it is answered, ` +
-    `times out, or is cancelled with tasks-cancel ${taskId}`
+    `Task ${taskId} is waiting for input from the client${wanted}, ${reason}. ` +
+    `The task stays on the server until it is answered, times out, or is cancelled with ` +
+    `tasks-cancel ${taskId}`
   );
 }
 

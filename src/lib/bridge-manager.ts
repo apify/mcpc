@@ -129,6 +129,7 @@ export interface StartBridgeOptions {
   /** x402 scheme preference; presence enables x402 auto-payment, absence disables. */
   x402?: X402SchemePreference;
   insecure?: boolean; // Skip TLS certificate verification
+  elicitation?: boolean; // Let the server ask the user for input (connect --elicit)
   /**
    * Working directory for the bridge, and so for the stdio server it spawns. Callers pass
    * the directory recorded in the session (see `resolveSessionCwd`); when omitted the
@@ -169,6 +170,7 @@ export async function startBridge(options: StartBridgeOptions): Promise<StartBri
     protocolVersion,
     x402,
     insecure,
+    elicitation,
     cwd,
   } = options;
 
@@ -261,6 +263,12 @@ export async function startBridge(options: StartBridgeOptions): Promise<StartBri
   if (x402) {
     args.push('--x402', x402);
     logger.debug(`Passing x402 scheme preference: ${x402}`);
+  }
+
+  // Pass elicitation flag (if enabled)
+  if (elicitation) {
+    args.push('--elicit');
+    logger.debug('Passing elicit flag to bridge');
   }
 
   // Pass insecure flag (if enabled)
@@ -637,6 +645,10 @@ export async function restartBridge(sessionName: string): Promise<StartBridgeRes
   if (session.x402) {
     bridgeOptions.x402 = session.x402;
     logger.debug(`Using saved x402 scheme preference: ${session.x402}`);
+  }
+  if (session.elicitation) {
+    bridgeOptions.elicitation = true;
+    logger.debug('Using saved elicit flag');
   }
   if (session.insecure) {
     bridgeOptions.insecure = session.insecure;

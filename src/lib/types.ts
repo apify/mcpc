@@ -33,6 +33,7 @@ import type {
   UnsubscribeRequest,
   LoggingLevel,
   ListResourceTemplatesResult,
+  PrimitiveSchemaDefinition,
   Task,
 } from '@modelcontextprotocol/client';
 import type {
@@ -77,6 +78,7 @@ export type {
   SubscribeRequest,
   UnsubscribeRequest,
   LoggingLevel,
+  PrimitiveSchemaDefinition,
   Task,
 };
 
@@ -177,7 +179,7 @@ export interface SessionNotifications {
 export interface SessionData {
   name: string;
   server: ServerConfig; // Transport configuration (header and stdio env values redacted to "<redacted>")
-  // The four connection settings below are explicitly clearable: reconnecting a session
+  // The connection settings below are explicitly clearable: reconnecting a session
   // writes each of them from the `connect` command at hand, so the record always describes
   // the bridge that command started rather than keeping a setting from an earlier one.
   profileName?: string | undefined; // Name of auth profile (for OAuth servers)
@@ -200,6 +202,12 @@ export interface SessionData {
    */
   x402AuthorizedAtomic?: string | undefined;
   insecure?: boolean | undefined; // Skip TLS certificate verification
+  /**
+   * Whether the server may ask the user for input (`connect --elicit`). The `elicitation`
+   * client capability is declared when the bridge connects, so the setting is fixed for the
+   * lifetime of the connection; every restart of the bridge declares it again.
+   */
+  elicitation?: boolean | undefined;
   /**
    * Directory a stdio server runs in: the working directory of the `mcpc connect` that
    * created the session. Every later start of the bridge uses it, so the server's command
@@ -414,7 +422,10 @@ export type IpcMessageType =
   | 'task-update'
   | 'stream-update'
   | 'set-auth-credentials'
-  | 'set-x402-wallet';
+  | 'set-x402-wallet'
+  | 'elicit-request'
+  | 'elicit-response'
+  | 'elicit-cancel';
 
 /**
  * Auth credentials sent from CLI to bridge via IPC
@@ -688,6 +699,72 @@ export type EventStreamUpdate =
   | { type: 'gap' }; // Some events before the next one may have been lost
 
 /**
+ * Elicitation support the CLI declares on a `type: 'request'` IPC message. Absent when the
+ * CLI predates elicitation: the bridge then never pushes an `elicit-request` at it.
+ */
+export interface ElicitRequestOptions {
+  supported: true;
+  /** Whether the CLI can prompt a user (stdin and stderr are TTYs). */
+  interactive?: boolean;
+}
+
+/** The flat object schema of a form elicitation: primitive fields only, no nesting. */
+export interface ElicitRequestedSchema {
+  type: 'object';
+  properties: Record<string, PrimitiveSchemaDefinition>;
+  required?: string[];
+}
+
+export type ElicitAction = 'accept' | 'decline' | 'cancel';
+
+/** Value types of accepted form content (`string[]` is a multi-select). */
+export type ElicitContentValue = string | number | boolean | string[];
+
+/** The answer to an elicitation. `content` is present only on an accepted form. */
+export interface ElicitAnswer {
+  action: ElicitAction;
+  content?: Record<string, ElicitContentValue>;
+}
+
+/**
+ * Elicitation pushed from the bridge to the CLI (`type: 'elicit-request'`). The message's
+ * `id` is that of the IPC request the elicitation belongs to, as for `task-update`.
+ */
+export interface ElicitRequestPayload {
+  /** Correlates the response and cancel messages of this elicitation. */
+  elicitId: string;
+  mode: 'form' | 'url';
+  /** The server's explanation. Server-controlled: sanitize before display. */
+  message: string;
+  /** Form mode: the fields to collect. */
+  requestedSchema?: ElicitRequestedSchema;
+  /** URL mode: where the user should go (http/https, checked by the bridge). */
+  url?: string;
+  /** When the request times out (ISO 8601); absent when nothing is timing it. */
+  deadlineAt?: string;
+  /** The task that needs the input, if it is one. */
+  taskId?: string;
+}
+
+/** The CLI's answer to an `elicit-request` (`type: 'elicit-response'`). */
+export interface ElicitResponsePayload extends ElicitAnswer {
+  elicitId: string;
+}
+
+/**
+ * Why the bridge calls an elicitation off (`type: 'elicit-cancel'`):
+ * - `server-cancel`: the server withdrew it
+ * - `complete`: a URL step finished (`notifications/elicitation/complete`)
+ * - `request-ended`: the request it belongs to is over, for example timed out
+ */
+export type ElicitCancelReason = 'server-cancel' | 'complete' | 'request-ended';
+
+export interface ElicitCancelPayload {
+  elicitId: string;
+  reason: ElicitCancelReason;
+}
+
+/**
  * IPC message structure
  */
 export interface IpcMessage {
@@ -701,6 +778,10 @@ export interface IpcMessage {
   streamUpdate?: EventStreamUpdate; // Event stream progress (for type='stream-update')
   authCredentials?: AuthCredentials; // Auth credentials (for type='set-auth-credentials')
   x402Wallet?: X402WalletCredentials; // x402 wallet (for type='set-x402-wallet')
+  elicit?: ElicitRequestOptions; // Elicitation support of the CLI (on type='request')
+  elicitRequest?: ElicitRequestPayload; // For type='elicit-request'
+  elicitResponse?: ElicitResponsePayload; // For type='elicit-response'
+  elicitCancel?: ElicitCancelPayload; // For type='elicit-cancel'
   error?: {
     code: number;
     message: string;
@@ -765,8 +846,8 @@ export interface WalletsStorage {
  *
  * One era-neutral shape for both handshakes: the fields that MCP `InitializeResult`
  * (2025-11-25 `initialize`) and `DiscoverResult` (2026-07-28 `server/discover`) have in
- * common, plus the discover-only `supportedVersions` and `_meta`, plus two fields mcpc
- * derives itself (`connectionMode`, `transport`). On a 2026-07-28 connection the result
+ * common, plus the discover-only `supportedVersions` and `_meta`, plus the fields mcpc
+ * adds itself (`connectionMode`, `transport`, `clientCapabilities`). On a 2026-07-28 connection the result
  * satisfies both schemas: `serverInfo` is lifted out of the discover result's `_meta`, and
  * `protocolVersion` is the version actually negotiated (the discover result only lists the
  * versions on offer).
@@ -800,6 +881,11 @@ export interface ServerDetails {
   connectionMode?: ConnectionMode;
   /** Transport carrying the connection (derived from the live transport) */
   transport?: TransportKind;
+  /**
+   * Capabilities this connection declared to the server. Reported by the running bridge, not
+   * derived from the CLI version, so it says what the server was actually told.
+   */
+  clientCapabilities?: ClientCapabilities;
 }
 
 /**

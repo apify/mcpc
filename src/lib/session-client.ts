@@ -43,7 +43,7 @@ import type {
   WebhookTarget,
 } from './types.js';
 import type { ListResourceTemplatesResult } from '@modelcontextprotocol/client';
-import { BridgeClient } from './bridge-client.js';
+import { BridgeClient, type ElicitHandler } from './bridge-client.js';
 import { ensureBridgeReady, restartBridge } from './bridge-manager.js';
 import { updateSession } from './sessions.js';
 import { NetworkError, IpcTimeoutError } from './errors.js';
@@ -60,6 +60,7 @@ export class SessionClient implements IMcpClient {
   private bridgeClient: BridgeClient;
   private sessionName: string;
   private requestTimeoutSecs?: number; // Per-request timeout in seconds
+  private elicitHandler?: { handler: ElicitHandler; interactive: boolean };
 
   constructor(sessionName: string, bridgeClient: BridgeClient) {
     this.sessionName = sessionName;
@@ -71,6 +72,24 @@ export class SessionClient implements IMcpClient {
    */
   setRequestTimeout(timeoutSecs: number): void {
     this.requestTimeoutSecs = timeoutSecs;
+  }
+
+  /**
+   * Answer the elicitations the commands of this client cause (see BridgeClient).
+   */
+  setElicitHandler(handler: ElicitHandler, options: { interactive: boolean }): void {
+    this.elicitHandler = { handler, ...options };
+    this.bridgeClient.setElicitHandler(handler, options);
+  }
+
+  /** Connect to the bridge that replaced a crashed one. */
+  private async reconnectTo(pid: number): Promise<void> {
+    this.bridgeClient = new BridgeClient(getSocketPath(this.sessionName, pid));
+    if (this.elicitHandler) {
+      const { handler, interactive } = this.elicitHandler;
+      this.bridgeClient.setElicitHandler(handler, { interactive });
+    }
+    await this.bridgeClient.connect();
   }
 
   /**
@@ -103,8 +122,7 @@ export class SessionClient implements IMcpClient {
       // Only retry on network errors (socket failures, connection lost)
       if (!(error instanceof NetworkError)) {
         // Add log hint for MCP/server errors
-        const err = error as Error;
-        err.message = `${err.message}. For details, run: mcpc ${this.sessionName} logs`;
+        this.addLogHint(error as Error);
         throw error;
       }
 
@@ -126,10 +144,7 @@ export class SessionClient implements IMcpClient {
       await updateSession(this.sessionName, { status: 'reconnecting' });
       const { pid: newPid } = await restartBridge(this.sessionName);
 
-      // Reconnect using the new bridge's PID-based socket path
-      const socketPath = getSocketPath(this.sessionName, newPid);
-      this.bridgeClient = new BridgeClient(socketPath);
-      await this.bridgeClient.connect();
+      await this.reconnectTo(newPid);
       await updateSession(this.sessionName, { status: 'active' });
 
       if (!idempotent) {
@@ -382,13 +397,19 @@ export class SessionClient implements IMcpClient {
     );
   }
 
+  /** Point an error at the session's log, without touching a last line that is a command. */
+  private addLogHint(error: Error): void {
+    const separator = error.message.includes('\n  ') ? '\n\n' : '. ';
+    error.message += `${separator}For details, run: mcpc ${this.sessionName} logs`;
+  }
+
   /** Run an operation that is not retried, and point its errors at the session's log. */
   private async withLogHint<T>(operation: () => Promise<T>): Promise<T> {
     try {
       return await operation();
     } catch (error) {
       if (error instanceof Error) {
-        error.message = `${error.message}. For details, run: mcpc ${this.sessionName} logs`;
+        this.addLogHint(error);
       }
       throw error;
     }
@@ -528,8 +549,7 @@ export class SessionClient implements IMcpClient {
       return await executeToolCall();
     } catch (error) {
       if (!(error instanceof NetworkError)) {
-        const err = error as Error;
-        err.message = `${err.message}. For details, run: mcpc ${this.sessionName} logs`;
+        this.addLogHint(error as Error);
         throw error;
       }
 
@@ -551,9 +571,7 @@ export class SessionClient implements IMcpClient {
       await this.bridgeClient.close();
       const { pid: newPid } = await restartBridge(this.sessionName);
 
-      const socketPath = getSocketPath(this.sessionName, newPid);
-      this.bridgeClient = new BridgeClient(socketPath);
-      await this.bridgeClient.connect();
+      await this.reconnectTo(newPid);
 
       if (capturedTaskId) {
         // Task was already created — poll it instead of re-invoking

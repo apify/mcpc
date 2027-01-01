@@ -45,6 +45,8 @@ newly added scenarios.
 | --- | --- |
 | `initialize` | Handshake, then the list-style commands against a minimal server |
 | `tools_call` | `tools-list`/`tools-get`/`tools-call` argument-parsing paths; `--task` is refused when the server has no `tasks` capability |
+| `elicitation-sep1034-client-defaults` | Form elicitation on 2025-11-25: a user who presses Enter at every field sends the defaults, with the right types |
+| `sep-2322-client-request-state` | Elicitation on 2026-07-28: an `input_required` result is answered by repeating the call, `requestState` comes back exactly when it was sent, and other calls carry none of it. A result without `resultType` is not repeated either, but the SDK reports it as invalid instead of taking it for `complete` |
 | `auth/client-credentials-basic` | `login --grant client-credentials` with `client_secret_basic`, incl. RFC 9728 discovery of an authorization server on another origin |
 | `auth/client-credentials-jwt` | The same via `private_key_jwt` (`--client-key`), signed with ES256 |
 | `auth/metadata-default`, `auth/metadata-var1`, `auth/metadata-var2` | Interactive `login` (authorization code + PKCE): discovery of protected-resource and authorization-server metadata at the default and path-based locations |
@@ -82,9 +84,12 @@ each is a gap in mcpc, not in the adapter:
 `auth/cross-app-access-complete-flow` (SEP-990) has not been tried with the
 stand-in browser yet.
 
-`elicitation-sep1034-client-defaults` is intentionally out of scope: mcpc
-implements no elicitation (it never prompts for input, the same reason sampling
-is unsupported).
+The elicitation scenarios need somebody at the keyboard: mcpc never accepts a
+form without a terminal. The adapter runs the command in a pty and types the
+answers when the prompts appear, with the driver of the e2e suites
+(`test/e2e/lib/run-in-terminal.py`, needs Python 3 and does not run on Windows).
+URL mode has no scenario upstream; `test/e2e/suites/sessions/elicitation*.test.sh`
+covers it in both eras.
 
 Completions (`completion/complete`, the `completion-complete` command) have no
 client-side scenario upstream: the suite's `completion-complete` scenario
@@ -105,9 +110,9 @@ runs the shared command surface in both eras. The `tools_call` scenario's
 `--task` refusal above stays a 2025-11-25 check: the conformance server neither
 advertises the `tasks` capability nor declares the extension.
 
-Note that the framework's client scenarios currently top out at protocol
-`2025-11-25`, so these runs exercise mcpc's legacy fallback path rather than the
-`2026-07-28` era it negotiates by default.
+Note that most of the framework's client scenarios speak protocol `2025-11-25`, so
+these runs exercise mcpc's legacy fallback path rather than the `2026-07-28` era it
+negotiates by default. `sep-2322-client-request-state` is the exception.
 
 ## Proxy server conformance
 
