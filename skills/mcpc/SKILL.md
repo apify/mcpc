@@ -96,7 +96,7 @@ mcpc close @apify        # tear the session down
 - 🟢 **live** — ready to use
 - 🟡 **connecting** / **reconnecting** — transient; retry in a moment
 - 🟡 **disconnected** — bridge alive but the server has gone quiet; retry to reconnect
-- 🟡 **crashed** — bridge process died; auto-restarts on next use
+- 🟡 **crashed** — bridge process or stdio server died; auto-restarts on next use
 - 🔴 **unauthorized** — auth failed; run `mcpc login <server>` then `mcpc restart @session`
 - 🔴 **expired** — server dropped the session; run `mcpc restart @session`
 
