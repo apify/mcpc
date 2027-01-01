@@ -28,6 +28,7 @@ Each version opens with a one-line summary, which also opens its GitHub release.
 - A one-off `--timeout` no longer applies to other commands running on the same session at the same time. Before, a command started while another one with `--timeout 5` was still running also timed out after 5 seconds.
 - `prompts-list` shows its usual list also when the server's first prompt takes no arguments. Before, it printed the raw fields of every prompt instead.
 - On Bun, commands no longer fail now and then with `ENOENT ... sessions.json` when several mcpc processes run at the same time.
+- A stdio session recovers by itself after its server process exits: the next command starts the server again. Before, `tools-call`, `tools-list` and other requests failed with `Not connected` until `ping` or `restart`.
 
 ## [0.9.0] - 2026-12-26
 

@@ -439,7 +439,7 @@ or its own crashes (10s cooldown on failed retries).
 | 🟡`connecting`   | Initial bridge startup in progress (`mcpc connect`)                                             |
 | 🟡`reconnecting` | Bridge crashed or lost auth; auto-reconnecting in the background                                |
 | 🟡`disconnected` | Bridge process running but server unreachable; auto-recovers when server responds               |
-| 🟡`crashed`      | Bridge process crashed or was killed; auto-reconnects in the background                         |
+| 🟡`crashed`      | Bridge process or stdio server crashed or was killed; auto-reconnects in the background         |
 | 🔴`unauthorized` | Server rejected authentication (401/403) or token refresh failed; re-run `login` then `restart` |
 | 🔴`expired`      | Server rejected session ID (404, stateful servers only); requires `restart`                     |
 
