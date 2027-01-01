@@ -832,23 +832,28 @@ export async function handleOAuthEndpoints(
 // A deliberately small OAuth 2.1 authorization server that shares the MCP server's origin:
 // protected-resource and authorization-server metadata, dynamic client registration, an
 // /authorize endpoint that approves at once (there is no user to ask), and a /token endpoint
-// that verifies PKCE and rotates refresh tokens. Every request it handles is recorded so a
-// suite can assert on what mcpc actually sent; the /oauth-test/* endpoints read that record
-// and switch behaviour (token lifetime, a denying /authorize).
+// that verifies PKCE and rotates refresh tokens. The two paths the MCP server answers on (/ and
+// /mcp) are separate protected resources: a token works only at the one it was issued for.
+// Every request it handles is recorded so a suite can assert on what mcpc actually sent; the
+// /oauth-test/* endpoints read that record and switch behaviour (token lifetime, a denying
+// /authorize, a wrong issuer in the callback, revoking a client's tokens).
+
+interface TokenGrant {
+  clientId: string;
+  scope?: string;
+  resource?: string;
+}
 
 interface AuthCodeState {
   clients: Map<string, { redirectUris: string[] }>;
-  codes: Map<
-    string,
-    { clientId: string; redirectUri: string; challenge: string; scope?: string; resource?: string }
-  >;
-  /** access token -> expiry (epoch millis) */
-  accessTokens: Map<string, number>;
+  codes: Map<string, TokenGrant & { redirectUri: string; challenge: string }>;
+  /** access token -> what it was issued for, and its expiry */
+  accessTokens: Map<string, TokenGrant & { expiresAtMillis: number }>;
   /** refresh token -> what it was issued for */
-  refreshTokens: Map<string, { clientId: string; scope?: string }>;
+  refreshTokens: Map<string, TokenGrant>;
   log: Array<{ endpoint: string; params: Record<string, string> }>;
   accessTokenTtlSecs: number;
-  authorizeMode: 'approve' | 'deny';
+  authorizeMode: 'approve' | 'deny' | 'wrong-issuer';
 }
 
 const authCodeState: AuthCodeState = {
@@ -866,10 +871,7 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
   res.end(JSON.stringify(body));
 }
 
-function issueTokens(
-  clientId: string,
-  scope: string | undefined
-): {
+function issueTokens({ clientId, scope, resource }: TokenGrant): {
   access_token: string;
   token_type: string;
   expires_in: number;
@@ -878,8 +880,12 @@ function issueTokens(
 } {
   const accessToken = `at-${randomUUID()}`;
   const refreshToken = `rt-${randomUUID()}`;
-  authCodeState.accessTokens.set(accessToken, Date.now() + authCodeState.accessTokenTtlSecs * 1000);
-  authCodeState.refreshTokens.set(refreshToken, { clientId, ...(scope ? { scope } : {}) });
+  const grant = { clientId, ...(scope ? { scope } : {}), ...(resource ? { resource } : {}) };
+  authCodeState.accessTokens.set(accessToken, {
+    ...grant,
+    expiresAtMillis: Date.now() + authCodeState.accessTokenTtlSecs * 1000,
+  });
+  authCodeState.refreshTokens.set(refreshToken, grant);
   return {
     access_token: accessToken,
     token_type: 'Bearer',
@@ -902,9 +908,11 @@ async function handleAuthCodeEndpoints(
   const origin = `http://localhost:${port}`;
   const state = authCodeState;
 
-  if (url.pathname.startsWith('/.well-known/oauth-protected-resource') && req.method === 'GET') {
+  const metadataPath = '/.well-known/oauth-protected-resource';
+  if (url.pathname.startsWith(metadataPath) && req.method === 'GET') {
     sendJson(res, 200, {
-      resource: `${origin}/`,
+      // RFC 9728: the metadata of <origin>/mcp is at <metadataPath>/mcp
+      resource: `${origin}${url.pathname.slice(metadataPath.length) || '/'}`,
       authorization_servers: [origin],
       bearer_methods_supported: ['header'],
       scopes_supported: ['read', 'write'],
@@ -969,7 +977,10 @@ async function handleAuthCodeEndpoints(
     if (params.state !== undefined) {
       target.searchParams.set('state', params.state);
     }
-    target.searchParams.set('iss', origin);
+    target.searchParams.set(
+      'iss',
+      state.authorizeMode === 'wrong-issuer' ? 'https://other-issuer.example' : origin
+    );
     if (
       params.response_type !== 'code' ||
       !params.code_challenge ||
@@ -1024,7 +1035,7 @@ async function handleAuthCodeEndpoints(
         sendJson(res, 400, { error: 'invalid_grant' });
         return true;
       }
-      sendJson(res, 200, issueTokens(grant.clientId, grant.scope));
+      sendJson(res, 200, issueTokens(grant));
       return true;
     }
 
@@ -1036,7 +1047,7 @@ async function handleAuthCodeEndpoints(
       }
       // Rotation: the presented refresh token stops working
       state.refreshTokens.delete(params.refresh_token as string);
-      sendJson(res, 200, issueTokens(grant.clientId, grant.scope));
+      sendJson(res, 200, issueTokens(grant));
       return true;
     }
 
@@ -1055,8 +1066,16 @@ async function handleAuthCodeEndpoints(
       state.accessTokenTtlSecs = Number(ttl);
     }
     const mode = url.searchParams.get('authorize');
-    if (mode === 'approve' || mode === 'deny') {
+    if (mode === 'approve' || mode === 'deny' || mode === 'wrong-issuer') {
       state.authorizeMode = mode;
+    }
+    const revokedClientId = url.searchParams.get('revokeClient');
+    if (revokedClientId !== null) {
+      for (const tokens of [state.accessTokens, state.refreshTokens]) {
+        for (const [token, grant] of tokens) {
+          if (grant.clientId === revokedClientId) tokens.delete(token);
+        }
+      }
     }
     if (url.searchParams.has('clearLog')) {
       state.log.length = 0;
@@ -1074,12 +1093,16 @@ async function handleAuthCodeEndpoints(
   // Everything else is the protected resource
   const authz = req.headers.authorization;
   const token = authz?.startsWith('Bearer ') ? authz.slice('Bearer '.length) : undefined;
-  const expiresAtMillis = token ? state.accessTokens.get(token) : undefined;
-  if (expiresAtMillis === undefined || expiresAtMillis <= Date.now()) {
+  const grant = token ? state.accessTokens.get(token) : undefined;
+  if (
+    !grant ||
+    grant.expiresAtMillis <= Date.now() ||
+    grant.resource !== `${origin}${url.pathname}`
+  ) {
     res.writeHead(401, {
       'Content-Type': 'application/json',
       'WWW-Authenticate':
-        `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"` +
+        `Bearer resource_metadata="${origin}${metadataPath}${url.pathname === '/' ? '' : url.pathname}"` +
         (token ? ', error="invalid_token"' : ''),
     });
     res.end(JSON.stringify({ error: token ? 'invalid_token' : 'Unauthorized' }));
