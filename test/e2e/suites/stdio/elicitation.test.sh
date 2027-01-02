@@ -41,8 +41,15 @@ assert_contains "$STDOUT" "Declined a form elicitation"
 test_pass
 
 test_case "a restarted stdio server can still ask"
+run_mcpc --json
+BRIDGE_PID=$(json_get ".sessions[] | select(.name == \"$SESSION\") | .pid")
 run_mcpc "$SESSION" tools-call crash '{}'
 assert_failure
+# The bridge exits shortly after its server. Until then it can still be reached.
+if ! wait_for_process_exit "$BRIDGE_PID"; then
+  test_fail "bridge process should exit after its server"
+  exit 1
+fi
 run_mcpc "$SESSION" tools-call ask message:="Still here?"
 assert_success
 assert_contains "$STDERR" "│ Still here?"
