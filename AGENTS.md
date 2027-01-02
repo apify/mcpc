@@ -202,7 +202,7 @@ Run `mcpc --help` and `mcpc help <command>` for the authoritative, always-curren
 - 🟡 **connecting** - Initial bridge connection in progress (first `connect`)
 - 🟡 **reconnecting** - Bridge crashed and is being automatically reconnected
 - 🟡 **disconnected** - Bridge process running but server unreachable (lastSeenAt stale >~65s); auto-recovers when server responds
-- 🟡 **crashed** - Bridge process crashed or killed; auto-reconnects in the background
+- 🟡 **crashed** - Bridge process or stdio server crashed or killed; auto-reconnects in the background
 - 🔴 **unauthorized** - Server rejected authentication (401/403) or token refresh failed; requires `login` then `restart`
 - 🔴 **expired** - Server rejected session ID (404); requires `restart`
 
@@ -265,6 +265,9 @@ Run `mcpc --help` and `mcpc help <command>` for the authoritative, always-curren
 - Retries the request once — but only for idempotent operations. Tool calls are
   NOT re-executed (the server may already have run them); the session is
   reconnected and the error tells the user to verify the outcome.
+- When a stdio server exits by itself, its bridge exits too (`handleStdioServerExit()` in
+  `src/bridge/index.ts`), so the next command restarts both. The request that was in
+  flight fails and is not retried.
 
 **Network failures:**
 

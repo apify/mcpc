@@ -856,6 +856,10 @@ class BridgeProcess {
     logger.info('Connected to MCP server');
     logger.debug('MCP client created successfully, authProvider was:', !!clientConfig.authProvider);
 
+    if (serverConfig.command) {
+      this.client.getSDKClient().onclose = () => this.handleStdioServerExit();
+    }
+
     // Record server logging messages in the bridge log (viewable via `mcpc @session logs`)
     this.client.getSDKClient().setNotificationHandler('notifications/message', (notification) => {
       logger.info('[server log]', notification.params);
@@ -1331,6 +1335,22 @@ class BridgeProcess {
         this.shutdown().catch(() => process.exit(1));
       }, 100);
     }
+  }
+
+  /**
+   * Exit when the stdio server process is gone. This connection cannot come back, and a bridge
+   * that stayed up would look healthy to the CLI while every request failed with "Not connected".
+   * Once it has exited, the next command starts a new bridge, and with it a new server process.
+   */
+  private handleStdioServerExit(): void {
+    if (this.isShuttingDown) {
+      return;
+    }
+    logger.warn('The stdio server exited, shutting down so that the next command restarts it');
+    // Delayed so that the error responses of in-flight requests are sent first
+    setTimeout(() => {
+      this.shutdown().catch(() => process.exit(1));
+    }, 100);
   }
 
   /**
