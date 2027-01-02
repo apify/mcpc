@@ -64,6 +64,14 @@ assert_success "re-connect should succeed"
 assert_contains "$STDOUT" "already active"
 test_pass
 
+test_case "re-connect fails for an entry that has changed"
+jq '.mcpServers.alpha.headers["X-New"] = "1"' "$CONFIG_FILE" > "$TEST_TMP/changed.json"
+run_mcpc --json connect "$TEST_TMP/changed.json"
+assert_success
+assert_json "$STDOUT" '[.[]._mcpc | .sessionName + " " + .status] | sort == ["@alpha failed", "@bravo active"]'
+assert_contains "$STDOUT" "header x-new: off → set"
+test_pass
+
 # =============================================================================
 # Test: No duplicate / suffixed sessions after re-connect
 # =============================================================================

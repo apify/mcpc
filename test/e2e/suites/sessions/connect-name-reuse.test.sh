@@ -12,7 +12,9 @@
 #  3. A config entry named after an existing session (bulk connect) is refused the same way
 #  4. Reconnecting the same server writes this command's settings: --insecure and stored
 #     headers from the earlier connect are dropped, not kept
-#  5. A session can be re-created for another server once it is closed
+#  5. `connect` to a live session succeeds with the session's own settings, and fails with
+#     any others, leaving the session alone
+#  6. A session can be re-created for another server once it is closed
 
 source "$(dirname "$0")/../../lib/framework.sh"
 # Isolated home: any `mcpc` listing reconnects crashed sessions in the background, so in a
@@ -104,6 +106,48 @@ test_case "a live session of the same server is reported as already active"
 run_mcpc connect "$TEST_SERVER_URL" "$SESSION"
 assert_success
 assert_contains "$STDOUT" "already active"
+test_pass
+
+# =============================================================================
+test_case "a live session is refused settings it was not connected with"
+pid=$(session_field ".pid")
+run_mcpc connect "$TEST_SERVER_URL" "$SESSION" --header "X-Test: s3cret" --insecure --timeout 1m
+assert_exit_code 1
+assert_contains "$STDERR" "(--timeout: off → 60s, --insecure: off → on, header x-test: off → set)"
+assert_contains "$STDERR" "mcpc $SESSION close"
+assert_not_contains "$STDERR" "s3cret"
+assert_eq "$(session_field ".pid")" "$pid" "the running bridge should be left alone"
+assert_eq "$(session_field ".insecure // \"unset\"")" "unset" "the session should not have changed"
+run_mcpc "$SESSION" ping
+assert_success
+test_pass
+
+# =============================================================================
+test_case "a live session is reported as active for the same settings, --proxy included"
+run_mcpc "$SESSION" close
+assert_success
+PROXY_PORT=$($(_find_python) -c 'import socket; s=socket.socket(); s.bind(("",0)); print(s.getsockname()[1]); s.close()')
+SETTINGS=(--header "X-Test: s3cret" --insecure --timeout 1m --proxy "$PROXY_PORT" --proxy-bearer-token t0ken)
+run_mcpc connect "$TEST_SERVER_URL" "$SESSION" "${SETTINGS[@]}"
+assert_success
+run_mcpc connect "$TEST_SERVER_URL" "$SESSION" "${SETTINGS[@]}"
+assert_success
+assert_contains "$STDOUT" "already active"
+test_pass
+
+# =============================================================================
+test_case "...and refused when the command leaves them out or has another secret"
+run_mcpc connect "$TEST_SERVER_URL" "$SESSION"
+assert_exit_code 1
+assert_contains "$STDERR" "--proxy: 127.0.0.1:$PROXY_PORT → off"
+assert_contains "$STDERR" "--insecure: on → off"
+assert_contains "$STDERR" "--proxy-bearer-token: set → off"
+run_mcpc --json connect "$TEST_SERVER_URL" "$SESSION" "${SETTINGS[@]}" --header "X-Test: 0ther"
+assert_exit_code 1
+assert_json_valid "$STDERR"
+assert_contains "$STDERR" "(header x-test: different value)"
+assert_not_contains "$STDERR" "s3cret"
+assert_not_contains "$STDERR" "0ther"
 test_pass
 
 # =============================================================================
