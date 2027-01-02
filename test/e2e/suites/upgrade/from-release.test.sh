@@ -207,6 +207,13 @@ assert_success
 assert_contains "$STDOUT" "from-project"
 test_pass
 
+test_case "--elicit is refused on a live session of the old release"
+# Its bridge has not declared elicitation, and cannot start to
+run_mcpc connect "$TEST_SERVER_URL" "$KEEP_SESSION" --header "Authorization: Bearer $TOKEN" --elicit
+assert_exit_code 1
+assert_contains "$STDERR" "mcpc $KEEP_SESSION close"
+test_pass
+
 # =============================================================================
 # Bridges replaced by the new version
 # =============================================================================
@@ -253,6 +260,9 @@ run_mcpc "$KEEP_SESSION" tools-call echo message:=restarted
 assert_success
 assert_contains "$STDOUT" "restarted"
 assert_contains "$(bridge_log_versions "$KEEP_SESSION")" "mcpc v$NEW_VERSION"
+# A session from before elicitation existed does not get it by being restarted
+run_mcpc --json "$KEEP_SESSION"
+assert_json "$STDOUT" '._mcpc.clientCapabilities | type == "object" and (has("elicitation") | not)'
 test_pass
 
 test_case "stdio session survives the upgrade"
@@ -321,6 +331,14 @@ if ! wait_for_process_exit "$close_pid"; then
 fi
 run_mcpc --json
 assert_json "$STDOUT" "[.sessions[].name] | index(\"$CLOSE_SESSION\") == null"
+test_pass
+
+test_case "a session of the old release gets elicitation by closing and connecting again"
+run_mcpc "$KEEP_SESSION" close
+assert_success
+run_mcpc --json connect "$TEST_SERVER_URL" "$KEEP_SESSION" --header "Authorization: Bearer $TOKEN" --elicit
+assert_success
+assert_json "$STDOUT" '.[0]._mcpc.clientCapabilities.elicitation == { form: {}, url: {} }'
 test_pass
 
 test_case "close the remaining sessions"

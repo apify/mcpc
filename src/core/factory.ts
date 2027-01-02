@@ -10,6 +10,7 @@ import type {
   FetchLike,
 } from '@modelcontextprotocol/client';
 import { McpClient, type McpClientOptions } from './mcp-client.js';
+import type { ElicitationHandler } from './input-flow.js';
 import { createTransportFromConfig } from './transports.js';
 import { type ServerConfig } from '../lib/types.js';
 import { createLogger } from '../lib/logger.js';
@@ -40,6 +41,11 @@ export interface CreateMcpClientOptions {
    * Client capabilities to advertise
    */
   capabilities?: ClientCapabilities;
+
+  /**
+   * Answers the server's elicitations (see McpClientOptions.elicitationHandler)
+   */
+  elicitationHandler?: ElicitationHandler;
 
   /**
    * Handlers for list changed notifications
@@ -133,6 +139,7 @@ export async function createMcpClient(options: CreateMcpClientOptions): Promise<
   // The logger will only output to console in verbose mode, but will always log to file
   const clientOptions: McpClientOptions = {
     capabilities: options.capabilities || {},
+    ...(options.elicitationHandler && { elicitationHandler: options.elicitationHandler }),
     ...(options.listChanged && { listChanged: options.listChanged }),
     logger: createLogger(`McpClient:${options.clientInfo.name}`),
     // Pass timeout from serverConfig (in seconds) to client (in milliseconds)

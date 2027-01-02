@@ -23,3 +23,6 @@ export * from './request-timeout.js';
 
 // Export the official MCP extension registry
 export * from './extensions.js';
+
+// Export the elicitation types and the exchange that answers them
+export * from './input-flow.js';

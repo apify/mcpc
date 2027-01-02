@@ -28,7 +28,7 @@ const REFUSED_METHODS: Readonly<Record<string, string>> = {
   'events/subscribe': 'Use "mcpc @session events-subscribe" instead',
   'events/unsubscribe': 'Use "mcpc @session events-unsubscribe" instead',
   'logging/setlevel': 'Use "mcpc @session logging-set-level" instead',
-  'tasks/update': 'It answers a request for user input, which mcpc does not do',
+  'tasks/update': 'Use "mcpc @session tasks-result" to answer what the task asks for',
   initialize:
     'The session has already completed the handshake. Use "mcpc @session restart" to repeat it',
   'subscriptions/listen':

@@ -18,6 +18,7 @@
  *   WITH_EVENTS - declare the io.modelcontextprotocol/events extension with the event
  *                 types of events.ts, driven by the emit-event and forget-events controls,
  *                 and with a webhook receiver at /webhook/*
+ *   WITH_ELICITATION - also serve the elicit-* tools, which ask the client for input
  *   NO_TASKS    - withhold the io.modelcontextprotocol/tasks extension, so
  *                 --task/--detach must refuse and slow-task runs synchronously
  *
@@ -47,6 +48,9 @@ import {
   INVALID_PARAMS,
   INTERNAL_ERROR,
   CLIENT_CAPABILITIES_META_KEY,
+  inputRequired,
+  type CallToolResult,
+  type InputRequiredResult,
   type McpRequestContext,
   type ServerCapabilities,
 } from '@modelcontextprotocol/server';
@@ -55,6 +59,10 @@ import http from 'http';
 import { randomUUID } from 'crypto';
 import {
   TOOLS,
+  ELICIT_TOOLS,
+  ELICIT_DEMO_SCHEMA,
+  ELICIT_UNSUPPORTED_SCHEMA,
+  ELICIT_URL_MESSAGE,
   RESOURCES,
   RESOURCE_TEMPLATES,
   PROMPTS,
@@ -85,6 +93,8 @@ const NO_TASKS = process.env.NO_TASKS === 'true';
 const NO_COMPLETIONS = process.env.NO_COMPLETIONS === 'true';
 const WITH_SKILLS = process.env.WITH_SKILLS === 'true';
 const testEvents = process.env.WITH_EVENTS === 'true' ? createTestEvents(PORT) : undefined;
+// Serve the tools that ask the client for input (elicit-*)
+const WITH_ELICITATION = process.env.WITH_ELICITATION === 'true';
 const WITH_OTHER_EXTENSIONS = process.env.WITH_OTHER_EXTENSIONS === 'true';
 const SKILLS_TAMPER = process.env.SKILLS_TAMPER;
 const WITH_OAUTH = process.env.WITH_OAUTH === 'true';
@@ -133,7 +143,7 @@ interface TaskEntry {
   task: ExtensionTask;
   abort: AbortController;
   /** Resolves the wait of a task parked in input_required (tasks/update). */
-  resumeInput?: () => void;
+  resumeInput?: (responses?: Record<string, unknown>) => void;
 }
 
 const taskStore = new Map<string, TaskEntry>();
@@ -210,7 +220,7 @@ function startSlowTask(args: Record<string, unknown>): ExtensionTask {
           },
         });
         await new Promise<void>((resolve) => {
-          entry.resumeInput = resolve;
+          entry.resumeInput = () => resolve();
         });
         if (entry.abort.signal.aborted) return;
         touch(entry, { status: 'working', statusMessage: 'Name received' });
@@ -229,6 +239,103 @@ function startSlowTask(args: Record<string, unknown>): ExtensionTask {
   })();
 
   return task;
+}
+
+/**
+ * Start `elicit-task`: asks for input after `delayMs`, and completes with the answer.
+ */
+function startElicitTask(args: Record<string, unknown>): ExtensionTask {
+  const now = new Date().toISOString();
+  const task: ExtensionTask = {
+    taskId: randomUUID(),
+    status: 'working',
+    createdAt: now,
+    lastUpdatedAt: now,
+    ttlMs: 300_000,
+    pollIntervalMs: TASK_POLL_INTERVAL_MS,
+  };
+  const entry: TaskEntry = { task, abort: new AbortController() };
+  taskStore.set(task.taskId, entry);
+  void (async () => {
+    await new Promise((resolve) => setTimeout(resolve, Number(args.delayMs ?? 500)));
+    if (entry.abort.signal.aborted) return;
+    const answered = new Promise<Record<string, unknown> | undefined>((resolve) => {
+      entry.resumeInput = resolve;
+    });
+    touch(entry, {
+      status: 'input_required',
+      inputRequests: {
+        details: inputRequired.elicit({
+          message: 'The task needs input to continue',
+          requestedSchema: ELICIT_DEMO_SCHEMA,
+        }),
+      },
+    });
+    const responses = await answered;
+    if (entry.abort.signal.aborted) return;
+    delete entry.task.inputRequests;
+    touch(entry, {
+      status: 'completed',
+      result: { content: [{ type: 'text', text: JSON.stringify(responses?.details) }] },
+    });
+  })();
+  return task;
+}
+
+/** When the browser steps of elicit-url are finished, by the `requestState` of the call. */
+const urlStepsDoneAt = new Map<string, number>();
+
+/**
+ * The tools that ask for input in the middle of a call. On 2026-07-28 that is an
+ * `input_required` result, and the client repeats the call with the answers.
+ */
+function callElicitTool(params: {
+  name: string;
+  arguments?: Record<string, unknown> | undefined;
+  inputResponses?: Record<string, unknown> | undefined;
+  requestState?: string | undefined;
+}): CallToolResult | InputRequiredResult {
+  const args = params.arguments ?? {};
+  const answer = params.inputResponses?.details as { action?: string } | undefined;
+  const text = (value: unknown): CallToolResult => ({
+    content: [{ type: 'text', text: JSON.stringify(value) }],
+  });
+
+  if (params.name === 'elicit-demo') {
+    if (answer) return text(answer);
+    return inputRequired({
+      inputRequests: {
+        details: inputRequired.elicit({
+          message: String(args.message ?? 'Test input'),
+          requestedSchema: (args.unsupported
+            ? ELICIT_UNSUPPORTED_SCHEMA
+            : ELICIT_DEMO_SCHEMA) as typeof ELICIT_DEMO_SCHEMA,
+        }),
+      },
+    });
+  }
+
+  if (params.name === 'elicit-url') {
+    if (answer && answer.action !== 'accept') return text(answer);
+    const requestState = params.requestState ?? randomUUID();
+    if (answer) {
+      const doneAt =
+        urlStepsDoneAt.get(requestState) ?? Date.now() + Number(args.completeAfterMs ?? 500);
+      urlStepsDoneAt.set(requestState, doneAt);
+      if (Date.now() >= doneAt) return text({ ...answer, completed: true });
+    }
+    return inputRequired({
+      requestState,
+      inputRequests: {
+        details: inputRequired.elicitUrl({
+          message: ELICIT_URL_MESSAGE,
+          url: `http://localhost:${PORT}/challenge/${requestState}`,
+        }),
+      },
+    });
+  }
+
+  throw new ProtocolError(INVALID_PARAMS, `${params.name} runs only as a task`);
 }
 
 /** A JSON-RPC result response the way the 2026-07-28 transport expects it. */
@@ -252,7 +359,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Answer a `slow-task` call from a client that declares the Tasks extension with a task
+ * Answer a `slow-task` or `elicit-task` call from a client that declares the Tasks extension with a task
  * handle, or return `undefined` to let the SDK handler take the request.
  *
  * This is the one piece of the extension served outside the SDK: a `tools/call` handler
@@ -273,7 +380,8 @@ async function serveTasksExtension(request: Request): Promise<Response | undefin
   }
   if (!isRecord(message) || message.method !== 'tools/call') return undefined;
   const params = isRecord(message.params) ? message.params : {};
-  if (params.name !== 'slow-task') return undefined;
+  const isElicitTask = WITH_ELICITATION && params.name === 'elicit-task';
+  if (params.name !== 'slow-task' && !isElicitTask) return undefined;
   const meta = isRecord(params._meta) ? params._meta : {};
   const clientCapabilities = meta[CLIENT_CAPABILITIES_META_KEY];
   const declared =
@@ -294,7 +402,9 @@ async function serveTasksExtension(request: Request): Promise<Response | undefin
     error: _error,
     inputRequests: _inputRequests,
     ...seed
-  } = startSlowTask(isRecord(params.arguments) ? params.arguments : {});
+  } = (isElicitTask ? startElicitTask : startSlowTask)(
+    isRecord(params.arguments) ? params.arguments : {}
+  );
   return jsonRpcResult(message.id, { resultType: 'task', ...seed });
 }
 
@@ -396,11 +506,15 @@ function createTestServer(ctx?: McpRequestContext): McpServer {
         throw new Error('Simulated failure');
       }
 
-      const { items, nextCursor } = paginate(TOOLS, request.params?.cursor, PAGINATION_SIZE);
+      const { items, nextCursor } = paginate(
+        [...TOOLS, ...(WITH_ELICITATION ? ELICIT_TOOLS : [])],
+        request.params?.cursor,
+        PAGINATION_SIZE
+      );
       return { tools: items, ...(nextCursor !== undefined ? { nextCursor } : {}) };
     });
 
-    server.setRequestHandler('tools/call', async (request) => {
+    server.setRequestHandler('tools/call', async (request, ctx) => {
       lastClientCapabilities = server.getClientCapabilities() ?? null;
       await maybeDelay();
       if (shouldFail()) {
@@ -408,6 +522,15 @@ function createTestServer(ctx?: McpRequestContext): McpServer {
       }
 
       const { name, arguments: args } = request.params;
+      if (WITH_ELICITATION && name.startsWith('elicit-')) {
+        const { inputResponses, requestState } = ctx.mcpReq;
+        return callElicitTool({
+          name,
+          arguments: args,
+          inputResponses,
+          requestState: requestState(),
+        });
+      }
       return callTestTool(name, args);
     });
   }
@@ -419,7 +542,7 @@ function createTestServer(ctx?: McpRequestContext): McpServer {
   // does not mirror `params.taskId` before it gets here. The task-creating `tools/call`
   // answer is served in serveTasksExtension() instead, see there.
   if (!NO_TOOLS && !NO_TASKS) {
-    const taskParams = passthroughSchema<{ taskId: string; inputResponses?: unknown }>();
+    const taskParams = passthroughSchema<{ taskId: string }>();
 
     /** The task a request names, after the checks every tasks/* request shares. */
     const lookupTask = (method: string, params: { taskId: string }): TaskEntry => {
@@ -458,11 +581,13 @@ function createTestServer(ctx?: McpRequestContext): McpServer {
       return {};
     });
 
-    server.setRequestHandler('tasks/update', { params: taskParams }, async (params) => {
+    server.setRequestHandler('tasks/update', { params: taskParams }, async (params, updateCtx) => {
       const entry = lookupTask('tasks/update', params);
+      // The SDK takes the answers out of the params
+      const { inputResponses } = updateCtx.mcpReq;
       // Any answer to the outstanding request resumes the task
-      if (entry.task.status === 'input_required' && isRecord(params.inputResponses)) {
-        entry.resumeInput?.();
+      if (entry.task.status === 'input_required' && inputResponses) {
+        entry.resumeInput?.(inputResponses);
       }
       return {};
     });

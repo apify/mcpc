@@ -3222,16 +3222,23 @@ describe('formatTask', () => {
     });
     expect(failed).toContain('Error: disk on fire (code -32603)');
 
-    const waiting = formatTask({
-      taskId: 't-5',
-      status: 'input_required',
-      createdAt,
-      lastUpdatedAt: createdAt,
-      ttlMs: 1000,
-      inputRequests: { name: { method: 'elicitation/create', params: {} } },
-    });
-    expect(waiting).toContain('Waiting for: elicitation/create');
-    expect(waiting).toContain('mcpc cannot answer');
+    const waitingFor = (method: string): string =>
+      formatTask(
+        {
+          taskId: 't-5',
+          status: 'input_required',
+          createdAt,
+          lastUpdatedAt: createdAt,
+          ttlMs: 1000,
+          inputRequests: { name: { method, params: {} } },
+        },
+        { sessionName: '@s' }
+      );
+    const forUser = waitingFor('elicitation/create');
+    expect(forUser).toContain('Waiting for: elicitation/create');
+    expect(forUser).toContain('mcpc @s tasks-result t-5');
+    expect(forUser).toContain('--elicit');
+    expect(waitingFor('sampling/createMessage')).toContain('mcpc cannot answer');
   });
 });
 

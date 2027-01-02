@@ -5,12 +5,11 @@
 import { OAuthError, OAuthErrorCode } from '@modelcontextprotocol/client';
 import { validateClientMetadataUrl } from '../../../../src/lib/auth/oauth-utils.js';
 import {
-  assertHttpAuthorizationUrl,
   explainOAuthRegistrationFailure,
   extractCodeFromUrl,
   startCallbackServer,
-  getBrowserOpenCommand,
 } from '../../../../src/lib/auth/oauth-flow.js';
+import { assertHttpAuthorizationUrl, getBrowserOpenCommand } from '../../../../src/lib/browser.js';
 import { AuthError } from '../../../../src/lib/errors.js';
 
 describe('explainOAuthRegistrationFailure', () => {

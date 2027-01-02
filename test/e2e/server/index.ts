@@ -25,6 +25,8 @@
  *   WITH_OTHER_EXTENSIONS - also declare extensions mcpc does not implement (MCP Apps)
  *     and one vendor extension it cannot know, so tests can pin how they are reported
  *     (default: false)
+ *   WITH_ELICITATION - also serve the elicit-* tools, which ask the client for input
+ *     (default: false)
  *
  * Control endpoints (for test manipulation):
  *   GET  /health - health check
@@ -56,6 +58,8 @@ import {
   GetTaskPayloadRequestSchema,
   ListTasksRequestSchema,
   CancelTaskRequestSchema,
+  UrlElicitationRequiredError,
+  ElicitResultSchema,
   type Task,
   type Result,
 } from '@modelcontextprotocol/sdk/types.js';
@@ -63,6 +67,10 @@ import { randomUUID } from 'crypto';
 import http from 'http';
 import {
   TOOLS,
+  ELICIT_TOOLS,
+  ELICIT_DEMO_SCHEMA,
+  ELICIT_UNSUPPORTED_SCHEMA,
+  ELICIT_URL_MESSAGE,
   RESOURCES,
   RESOURCE_TEMPLATES,
   PROMPTS,
@@ -90,6 +98,8 @@ const NO_RESOURCES = process.env.NO_RESOURCES === 'true';
 const NO_PROMPTS = process.env.NO_PROMPTS === 'true';
 const NO_COMPLETIONS = process.env.NO_COMPLETIONS === 'true';
 const WITH_SKILLS = process.env.WITH_SKILLS === 'true';
+// Serve the tools that ask the client for input (elicit-*)
+const WITH_ELICITATION = process.env.WITH_ELICITATION === 'true';
 const WITH_OTHER_EXTENSIONS = process.env.WITH_OTHER_EXTENSIONS === 'true';
 // OAuth client-credentials grant test endpoints (metadata + /token). Opt-in so
 // other suites are unaffected. Expected credentials default to test values.
@@ -115,12 +125,14 @@ let lastClientCapabilities: unknown = null;
 // Resource URIs subscribed per MCP server instance (resources/subscribe)
 const serverSubscriptions = new WeakMap<Server, Set<string>>();
 
-// The task-augmented slow-task tool advertises optional task support
+// The task-augmented slow-task and elicit-task tools advertise optional task support
 // (2025-11-25 experimental tasks — v1 server only; in 2026-07-28 tasks are the
 // io.modelcontextprotocol/tasks extension, which index-v2.ts serves, and the
 // per-tool `execution` hint no longer exists).
-const V1_TOOLS = TOOLS.map((tool) =>
-  tool.name === 'slow-task' ? { ...tool, execution: { taskSupport: 'optional' as const } } : tool
+const V1_TOOLS = [...TOOLS, ...(WITH_ELICITATION ? ELICIT_TOOLS : [])].map((tool) =>
+  tool.name === 'slow-task' || tool.name === 'elicit-task'
+    ? { ...tool, execution: { taskSupport: 'optional' as const } }
+    : tool
 );
 
 // Compute the effective skills resource list and content map at startup.
@@ -153,6 +165,92 @@ const taskStore = new Map<string, TaskEntry>();
 
 // Active MCP server instances, keyed by session ID
 const mcpServers = new Map<string, Server>();
+
+/**
+ * The tools that ask for input. elicit-demo and elicit-url ask on the stream of the call
+ * (`relatedRequestId`), as the spec wants it; elicit-task asks after its call was answered,
+ * on the standalone stream, and names the task in `_meta`.
+ */
+async function callElicitTool(
+  server: Server,
+  name: string,
+  args: Record<string, unknown>,
+  requestId: string | number
+): Promise<{ content: { type: 'text'; text: string }[] }> {
+  const text = (value: string): { content: { type: 'text'; text: string }[] } => ({
+    content: [{ type: 'text', text: value }],
+  });
+
+  if (name === 'elicit-demo') {
+    if (!server.getClientCapabilities()?.elicitation) {
+      throw new Error('Client does not support form elicitation');
+    }
+    // Sent as a plain request: server.elicitInput() refuses to send an unsupported schema
+    const result = await server.request(
+      {
+        method: 'elicitation/create',
+        params: {
+          mode: 'form',
+          message: String(args.message ?? 'Test input'),
+          requestedSchema: (args.unsupported
+            ? ELICIT_UNSUPPORTED_SCHEMA
+            : ELICIT_DEMO_SCHEMA) as typeof ELICIT_DEMO_SCHEMA,
+        },
+      },
+      ElicitResultSchema,
+      args.standalone ? {} : { relatedRequestId: requestId }
+    );
+    return text(JSON.stringify(result));
+  }
+
+  if (name === 'elicit-url') {
+    const elicitationId = randomUUID();
+    const params = {
+      mode: 'url' as const,
+      message: ELICIT_URL_MESSAGE,
+      elicitationId,
+      url: `http://localhost:${PORT}/challenge/${elicitationId}`,
+    };
+    if (!server.getClientCapabilities()?.elicitation?.url) {
+      throw new UrlElicitationRequiredError([params]);
+    }
+    const result = await server.elicitInput(params, { relatedRequestId: requestId });
+    if (result.action !== 'accept') return text(JSON.stringify(result));
+    await new Promise((resolve) => setTimeout(resolve, Number(args.completeAfterMs ?? 500)));
+    await server.notification({
+      method: 'notifications/elicitation/complete',
+      params: { elicitationId },
+    });
+    return text(JSON.stringify({ ...result, completed: true }));
+  }
+
+  const now = new Date().toISOString();
+  const task: Task = {
+    taskId: randomUUID(),
+    status: 'working',
+    ttl: null,
+    createdAt: now,
+    lastUpdatedAt: now,
+    statusMessage: 'Starting...',
+  };
+  const entry: TaskEntry = { task };
+  taskStore.set(task.taskId, entry);
+  void (async () => {
+    await new Promise((resolve) => setTimeout(resolve, Number(args.delayMs ?? 500)));
+    const answer = await server
+      .elicitInput({
+        message: 'The task needs input to continue',
+        requestedSchema: ELICIT_DEMO_SCHEMA,
+        _meta: { 'io.modelcontextprotocol/related-task': { taskId: task.taskId } },
+      })
+      .then(JSON.stringify, (error: Error) => `failed: ${error.message}`);
+    entry.result = text(answer);
+    task.status = 'completed';
+    task.statusMessage = 'Done';
+    task.lastUpdatedAt = new Date().toISOString();
+  })();
+  return { task } as unknown as { content: { type: 'text'; text: string }[] };
+}
 
 // Create a new MCP server instance (one per session)
 function createMcpServer(): Server {
@@ -225,7 +323,7 @@ function createMcpServer(): Server {
       return { tools: items, nextCursor };
     });
 
-    server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    server.setRequestHandler(CallToolRequestSchema, async (request, { requestId }) => {
       lastClientCapabilities = server.getClientCapabilities() ?? null;
       await maybeDelay();
       if (shouldFail()) {
@@ -281,6 +379,10 @@ function createMcpServer(): Server {
 
         // Return CreateTaskResult immediately
         return { task } as unknown as { content: { type: string; text: string }[] };
+      }
+
+      if (WITH_ELICITATION && name.startsWith('elicit-')) {
+        return callElicitTool(server, name, args ?? {}, requestId);
       }
 
       return callTestTool(name, args);

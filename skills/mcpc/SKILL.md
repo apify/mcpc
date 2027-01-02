@@ -203,7 +203,25 @@ never silently fall back to a synchronous call:
   into a task is waited for automatically. A `--detach` call the server runs synchronously
   prints the tool result instead of a task — check `--json` output for `taskId` to tell the
   two apart. A task that stops to ask for input (`input_required`) is reported as an
-  error, since mcpc never prompts; cancel it or wait.
+  error unless the session was connected with `--elicit` (see below).
+
+## Servers that ask for input (elicitation)
+
+Off by default: a tool that needs input from the user fails or goes on without it. When the error
+mentions `--elicit`, reconnect with it:
+
+```bash
+mcpc @apify close && mcpc connect mcp.apify.com @apify --elicit
+mcpc @apify tools-call <tool> --timeout 10m <args>    # waiting counts towards --timeout (60 s)
+```
+
+Without a terminal (how agents run mcpc), everything below is on **stderr**, also with `--json`:
+
+- **Form** — declined automatically, and the requested fields are listed. You cannot fill it in:
+  pass the values as tool arguments if the tool takes them, or ask the user to run the command
+  in their own terminal.
+- **Browser step** — `URL: https://...` is printed and the call keeps waiting. Show the URL to
+  the user right away, so run the call in the background or read its stderr as it comes.
 
 ## Authentication
 

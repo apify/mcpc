@@ -359,6 +359,9 @@ export async function showServerDetails(
               server,
               ...(serverDetails.transport && { transport: serverDetails.transport }),
               ...statelessField(connectionMode),
+              ...(serverDetails.clientCapabilities && {
+                clientCapabilities: serverDetails.clientCapabilities,
+              }),
               ...(logPath && { logPath }),
               ...(resourceSubscriptions.length > 0 && { resourceSubscriptions }),
               ...(eventSubscriptions.length > 0 && { eventSubscriptions }),
@@ -462,6 +465,7 @@ export async function restartSession(
     ...(profileName && { profileName }),
     ...(session.proxy && { proxyConfig: session.proxy }),
     ...(session.x402 && { x402: session.x402 }),
+    ...(session.elicitation && { elicitation: true }),
     ...(session.insecure && { insecure: session.insecure }),
     ...(cwd && { cwd }),
   };

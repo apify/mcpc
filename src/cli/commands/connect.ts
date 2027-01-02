@@ -135,6 +135,8 @@ export type ConnectResultEntry = {
     envVars?: string[];
     error?: string;
     stateless?: boolean | null; // true=stateless, false=stateful, null=not yet determined
+    /** What mcpc declared to the server on this connection. */
+    clientCapabilities?: ServerDetails['clientCapabilities'];
   };
 } & Partial<
   Pick<
@@ -169,6 +171,8 @@ type ConnectSessionOptions = {
   x402?: X402SchemePreference;
   /** Total the session may pay with x402, in USD (default: DEFAULT_X402_BUDGET_USD). */
   x402BudgetUsd?: number;
+  /** Let the server ask the user for input. */
+  elicit?: boolean;
   insecure?: boolean;
   skipDetails?: boolean;
   quiet?: boolean;
@@ -214,6 +218,9 @@ async function buildConnectResultEntry(
           status,
           ...(serverDetails.transport && { transport: serverDetails.transport }),
           ...statelessField(serverDetails.connectionMode),
+          ...(serverDetails.clientCapabilities && {
+            clientCapabilities: serverDetails.clientCapabilities,
+          }),
         },
         ...(serverDetails.protocolVersion && { protocolVersion: serverDetails.protocolVersion }),
         ...(serverDetails.supportedVersions && {
@@ -357,6 +364,14 @@ export async function connectSession(
     const bridgeStatus = getBridgeStatus(existingSession);
 
     if (bridgeStatus === 'live') {
+      // What the client can do is settled when it connects, so a running session cannot
+      // start taking elicitations
+      if (options.elicit && !existingSession.elicitation) {
+        throw new ClientError(
+          `Session ${name} is already running without --elicit, which takes effect only when ` +
+            `connecting. To turn it on, first run: mcpc ${name} close`
+        );
+      }
       // Session exists and bridge is running - just show server info
       if (options.outputMode === 'human' && !options.quiet) {
         console.log(formatSuccess(`Session ${name} is already active`));
@@ -492,7 +507,7 @@ export async function connectSession(
     serverConfig.command !== undefined ? (existingSession?.cwd ?? process.cwd()) : undefined;
 
   // Every connection setting is written, present or not: on a reconnect the record must
-  // describe the bridge started below, not keep --x402, --insecure, --proxy or a profile
+  // describe the bridge started below, not keep --x402, --elicit, --insecure, --proxy or a profile
   // from an earlier connect that this one did not ask for.
   const sessionUpdate: Parameters<typeof updateSession>[1] = {
     server: sessionTransportConfig,
@@ -503,6 +518,7 @@ export async function connectSession(
     // A connect with --x402 starts a fresh budget; one without it clears any earlier one
     x402BudgetUsd: options.x402 ? (options.x402BudgetUsd ?? DEFAULT_X402_BUDGET_USD) : undefined,
     x402AuthorizedAtomic: undefined,
+    elicitation: options.elicit ? true : undefined,
     insecure: options.insecure ? true : undefined,
     // Clear any previous error status (unauthorized, expired) when reconnecting
     ...(isReconnect && { status: 'active' }),
@@ -533,6 +549,7 @@ export async function connectSession(
       ...(profileName && { profileName }),
       ...(proxyConfig && { proxyConfig }),
       ...(options.x402 && { x402: options.x402 }),
+      ...(options.elicit && { elicitation: true }),
       ...(options.insecure && { insecure: true }),
       ...(cwd && { cwd }),
     };
@@ -753,6 +770,8 @@ type BulkConnectOptions = {
   x402?: X402SchemePreference;
   /** Total the session may pay with x402, in USD (default: DEFAULT_X402_BUDGET_USD). */
   x402BudgetUsd?: number;
+  /** Let the servers ask the user for input. */
+  elicit?: boolean;
   insecure?: boolean;
 };
 

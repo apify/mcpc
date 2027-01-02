@@ -1041,7 +1041,7 @@ Where `mcpc` stands on each part of the MCP specification:
 | 🏓 [**Ping**](#ping)                                 | ✅ Supported                                                       |
 | 🔍 [**Server discovery**](#server-discovery)          | ✅ Supported (`server/discover`, 2026-07-28 servers)               |
 | 📁 **Roots**                                         | ❌ Not planned (deprecated by MCP)                                |
-| ❓ **Elicitation**                                   | 🚧 Planned                                                       |
+| ❓ [**Elicitation**](#elicitation)                   | ✅ Supported with `connect --elicit` (forms and browser steps)    |
 | 🔤 [**Completion**](#completion)                     | ✅ Supported                                                      |
 | 🤖 **Sampling**                                      | ❌ Not applicable ([deprecated by MCP](https://modelcontextprotocol.io/specification/2026-07-28/deprecated), no LLM access) |
 
@@ -1501,12 +1501,49 @@ Tasks exist in two forms, and `mcpc` speaks both behind the same commands:
   server-side listing, so `tasks-list` shows the tasks the session created and the server
   still knows, and `tasks-cancel` reports the status the server shows right after
   acknowledging the request (cancellation is cooperative there). A task that stops to ask
-  for input (`input_required`) is reported as an error — `mcpc` never prompts.
+  for input (`input_required`) is reported as an error, unless [elicitation](#elicitation)
+  is on.
 
 When a server offers neither, `--task`/`--detach` and the `tasks-*` commands fail with an
 error saying so — they never fall back to a plain synchronous call, because the flags change
 the shape of the output and `--detach` callers would be left parsing a task ID that is not
 there.
+
+### Elicitation
+
+With [elicitation](https://modelcontextprotocol.io/specification/latest/client/elicitation), a
+server can ask the user for input in the middle of a command: to fill in a short form, or to
+complete a step in the browser. It is off by default, so that a script can never end up waiting
+for somebody to answer. Turn it on when you connect:
+
+```bash
+mcpc connect mcp.example.com @example --elicit
+
+# Waiting for you counts towards the timeout of the call (60 seconds by default)
+mcpc @example tools-call book-flight to:=Prague --timeout 10m
+```
+
+What happens when the server asks depends only on whether the command runs in a terminal, and
+is the same with `--json`:
+
+| **The command runs**                             | **Form**                                                                | **Browser step (URL)**                                                       |
+|:-------------------------------------------------|:------------------------------------------------------------------------|:-----------------------------------------------------------------------------|
+| In a terminal (stdin and stderr)                 | Asks for each field, and sends the answers after you review them        | Shows the URL, asks before opening it in a browser, and waits for the server |
+| Without a terminal (script, pipe, AI agent)      | Declines, and lists the requested fields on stderr                      | Prints the URL to stderr, and waits for the server                           |
+| Nobody to ask (`--detach`, clients of `--proxy`) | Declines, and logs the request ([tasks](#async-tasks) can differ, below) | Declines, and logs the request with its URL                                  |
+
+- All prompts and notices go to stderr, so stdout only ever has the result of the command.
+- At any field of a form, type `/decline` to refuse or `/cancel` to dismiss the request.
+  Ctrl+C dismisses it too, and ends the command with exit code 130.
+- `mcpc` never submits a form on its own, and never logs what you enter. It opens only
+  `http:` and `https:` URLs, and only after you agree.
+- `mcpc @session` shows whether elicitation is on. `restart` and crash recovery keep the
+  setting. To change it, close the session and connect again.
+- On MCP `2026-07-28` servers, a detached task that needs input waits instead of being
+  declined. To answer it, run `mcpc @session tasks-result <taskId>`.
+
+Filling in forms from the command line, and passing requests on to the clients of
+`connect --proxy`, are not supported yet.
 
 ## Configuration
 
