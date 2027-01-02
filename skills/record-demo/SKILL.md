@@ -140,6 +140,26 @@ cd docs/vhs && vhs skills.tape        # or: vhs tasks.tape
 
 The connect stays hidden: its output names the test server ("e2e-test-server").
 
+## Events and elicitation demo server (`events.tape`, `elicitation.tape`)
+
+These two record against `docs/vhs/demo-server.ts`, a small 2026-07-28 server with
+presentable names and data (the e2e fixtures are built for tests: `live.only`, `elicit-demo`).
+It finishes a CI build every 1.2 s, and its `book-flight` tool asks for a form and then a
+payment in the browser. It serves TLS itself, so no reverse proxy is needed: make the hosts
+entry and the certificate as above, then from the repo root:
+
+```bash
+TLS_CERT=cert.pem TLS_KEY=key.pem pnpm exec tsx docs/vhs/demo-server.ts &   # port 443 needs root
+```
+
+The browser step is finished by whoever opens its URL. For the recording, put a stand-in
+launcher first on `PATH`, named `xdg-open` (`open` on macOS):
+
+```sh
+#!/bin/sh
+exec curl -s --noproxy '*' --cacert /path/to/cert.pem "$1" >/dev/null
+```
+
 ## Keychain warning (headless only)
 
 On a box with no keyring, the bearer-token `connect` prints
@@ -171,6 +191,9 @@ chmod +x "$CHROME"
 ```
 
 (Run `vhs` once first to trigger the Chromium download.)
+
+If a Chromium is already installed, skip all that: put it on `PATH` as `chromium` and export
+`VHS_NO_SANDBOX=true`.
 
 ## Render and verify
 
@@ -228,6 +251,8 @@ old cached copy.
 | `proxy.tape` | MCP proxy / AI sandboxing (keeps a bearer token on purpose) |
 | `skills.tape` | MCP Skills extension: `skills-list` / `skills-get` / `resources-directory-read` against the e2e test server served as `mcp.example.com` |
 | `tasks.tape` | MCP Tasks extension (2026-07-28): `tools-call --task` with live progress, `--detach` captured through `jq`, then `tasks-get` / `tasks-list` / `tasks-result`, against the same e2e test server as `mcp.example.com` |
+| `events.tape` | MCP Events extension: `events-list` / `events-get`, `events-stream` until Ctrl+C, then catching up with `events-poll --cursor`, against `demo-server.ts` as `mcp.example.com` |
+| `elicitation.tape` | `connect --elicit`, then a `tools-call` that asks for a form and a browser step, against `demo-server.ts` as `mcp.example.com` |
 | `security.tape` | Auto-discovery skipping a checked-in `.mcp.json` entry that reads `${GITHUB_TOKEN}` (fixture: `security.mcp.json`, copied into a `mktemp -d` HOME so no real configs are discovered); needs `mcp.example.com` for the trusted entry |
 | `x402.tape` | Full x402 usage example from README.md: funded wallet → sign the agi.apify.com challenge → prepaid token → `mcp.apify.com`. Each render pays **1 USDC for real**; rehearse with a copy cut before the `TOKEN=` line first. The token is saved off-screen to `$X402_DEMO_HOME/token` |
 
