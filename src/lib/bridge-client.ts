@@ -76,8 +76,8 @@ const CONNECT_RETRY_JITTER_MILLIS = 50;
 
 /**
  * Answers an elicitation the bridge passes on. `onCancel` registers what to do when it is
- * called off while the handler runs; after a URL was accepted, the callback stays registered
- * to hear that the browser step is complete.
+ * called off, and has to be called before the handler waits for anything; after a URL was
+ * accepted, the callback stays registered to hear that the browser step is complete.
  */
 export type ElicitHandler = (
   request: ElicitRequestPayload,
@@ -101,11 +101,6 @@ export class BridgeClient extends EventEmitter {
   private buffer = new IpcLineBuffer();
   private pendingRequests = new Map<string, PendingRequest>();
   private elicitHandler: ElicitHandler | undefined;
-  private elicitInteractive = false;
-  /** Elicitations are answered one at a time, so that prompts never mix on the screen. */
-  private elicitQueue: Promise<void> = Promise.resolve();
-  /** What the bridge called off, for elicitations still waiting in the queue. */
-  private canceledElicits = new Map<string, ElicitCancelReason>();
   private elicitCancelCallbacks = new Map<string, (reason: ElicitCancelReason) => void>();
 
   constructor(socketPath: string) {
@@ -117,9 +112,8 @@ export class BridgeClient extends EventEmitter {
    * Answer elicitations with `handler`. Only a client with a handler is ever asked: it says
    * so on every request it sends, and the bridge declines for all others.
    */
-  setElicitHandler(handler: ElicitHandler, options: { interactive: boolean }): void {
+  setElicitHandler(handler: ElicitHandler): void {
     this.elicitHandler = handler;
-    this.elicitInteractive = options.interactive;
   }
 
   /**
@@ -302,7 +296,7 @@ export class BridgeClient extends EventEmitter {
     } else if (message.type === 'stream-update' && message.id && message.streamUpdate) {
       this.emit(`stream-update:${message.id}`, message.streamUpdate);
     } else if (message.type === 'elicit-request' && message.id && message.elicitRequest) {
-      this.handleElicitRequest(message.id, message.elicitRequest);
+      void this.handleElicitRequest(message.id, message.elicitRequest);
     } else if (message.type === 'elicit-cancel' && message.elicitCancel) {
       this.cancelElicit(message.elicitCancel.elicitId, message.elicitCancel.reason);
     }
@@ -313,35 +307,34 @@ export class BridgeClient extends EventEmitter {
    * Have the handler answer an elicitation. The user may take any time, so the request it
    * belongs to cannot time out meanwhile; afterwards it gets its full timeout again.
    */
-  private handleElicitRequest(requestId: string, request: ElicitRequestPayload): void {
+  private async handleElicitRequest(
+    requestId: string,
+    request: ElicitRequestPayload
+  ): Promise<void> {
     const pending = this.pendingRequests.get(requestId);
     if (pending) {
       pending.openElicits += 1;
       clearTimeout(pending.timeoutId);
       delete pending.timeoutId;
     }
-    this.elicitQueue = this.elicitQueue.then(async () => {
-      const answer = await this.answerElicit(request);
-      if (pending) {
-        pending.openElicits -= 1;
-        if (pending.openElicits === 0 && this.pendingRequests.get(requestId) === pending) {
-          pending.armTimeout?.();
-        }
+    const answer = await this.answerElicit(request);
+    if (pending) {
+      pending.openElicits -= 1;
+      if (pending.openElicits === 0 && this.pendingRequests.get(requestId) === pending) {
+        pending.armTimeout?.();
       }
-      if (answer && this.socket) {
-        this.send({
-          type: 'elicit-response',
-          elicitResponse: { elicitId: request.elicitId, ...answer },
-        });
-      }
-    });
+    }
+    if (this.socket) {
+      this.send({
+        type: 'elicit-response',
+        elicitResponse: { elicitId: request.elicitId, ...answer },
+      });
+    }
   }
 
-  /** Run the handler. Returns undefined when the bridge called the elicitation off before. */
-  private async answerElicit(request: ElicitRequestPayload): Promise<ElicitAnswer | undefined> {
+  private async answerElicit(request: ElicitRequestPayload): Promise<ElicitAnswer> {
     const { elicitId } = request;
     if (!this.elicitHandler) return { action: 'decline' };
-    if (this.canceledElicits.delete(elicitId)) return undefined;
 
     let answer: ElicitAnswer = { action: 'decline' };
     try {
@@ -360,18 +353,13 @@ export class BridgeClient extends EventEmitter {
   private cancelElicit(elicitId: string, reason: ElicitCancelReason): void {
     logger.debug(`Elicitation ${elicitId} called off: ${reason}`);
     const callback = this.elicitCancelCallbacks.get(elicitId);
-    if (callback) {
-      this.elicitCancelCallbacks.delete(elicitId);
-      callback(reason);
-    } else {
-      this.canceledElicits.set(elicitId, reason);
-    }
+    this.elicitCancelCallbacks.delete(elicitId);
+    callback?.(reason);
   }
 
   /** The envelope fields that tell the bridge whether this client can be asked. */
   private elicitSupport(): Pick<IpcMessage, 'elicit'> {
-    if (!this.elicitHandler) return {};
-    return { elicit: { supported: true, interactive: this.elicitInteractive } };
+    return this.elicitHandler ? { elicit: { supported: true } } : {};
   }
 
   /**
@@ -518,7 +506,7 @@ export class BridgeClient extends EventEmitter {
    * Clean up resources
    */
   private cleanup(reason: Error = new NetworkError('Connection closed')): void {
-    // Close open prompts first, so that the terminal is restored before the error is printed
+    // Close open prompts and drop queued ones first, so that the terminal is restored before the error is printed
     for (const elicitId of [...this.elicitCancelCallbacks.keys()]) {
       this.cancelElicit(elicitId, 'request-ended');
     }

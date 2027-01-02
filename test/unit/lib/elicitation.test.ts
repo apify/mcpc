@@ -93,9 +93,33 @@ describe('getFieldDefault', () => {
     [{ type: 'boolean', default: 'yes' }, undefined],
     [{ type: 'array', items: { enum: COLORS }, default: 'red' }, undefined],
     [{ type: 'string', default: null }, undefined],
+    // Not something the user could enter
+    [{ type: 'string', enum: COLORS, default: 'blue' }, undefined],
+    [{ type: 'integer', maximum: 5, default: 6 }, undefined],
     [{ type: 'string' }, undefined],
   ])('%j gives %j', (def, value) => {
     expect(getFieldDefault(field(def))).toEqual(value);
+  });
+});
+
+describe('getFieldDefault and what the user is shown', () => {
+  it.each([
+    ['too long', 'x'.repeat(1000)],
+    ['hiding an escape sequence', `joe@a.cz\x9d${'.'.repeat(20)}\x9c`],
+    ['reordering text', 'a\u202eb'],
+  ])('ignores a default that is %s', (_what, value) => {
+    expect(getFieldDefault(field({ type: 'string', default: value }))).toBeUndefined();
+  });
+});
+
+describe('email format', () => {
+  it('is checked in linear time', () => {
+    const def = field({ type: 'string', format: 'email' });
+    const start = performance.now();
+    expect(validateFieldValue(def, `joe@a${'.'.repeat(200_000)} `).ok).toBe(false);
+    expect(validateFieldValue(def, `joe@${'a.'.repeat(200_000)}`).ok).toBe(false);
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(validateFieldValue(def, 'joe.b+c@mail.a-b.co.uk').ok).toBe(true);
   });
 });
 
@@ -171,11 +195,11 @@ describe('describeField', () => {
       type: 'string',
       format: 'email',
       maxLength: 9,
-      default: 'a@b',
+      default: 'a@b.c',
       description: 'To',
     };
     expect(describeField('to', field(def), { required: true })).toBe(
-      'to (string, email format, max length 9, required, default: "a@b") — To'
+      'to (string, email format, max length 9, required, default: "a@b.c") — To'
     );
     expect(describeField('c', field({ type: 'string', enum: COLORS, title: 'Color' }))).toBe(
       'c (one of: red, green) — Color'
@@ -199,6 +223,7 @@ describe('getSchemaIssues', () => {
   const tooMany = Object.fromEntries(
     Array.from({ length: MAX_ELICIT_FIELDS + 1 }, (_, i) => [`f${i}`, { type: 'string' }])
   );
+  const manyOptions = Array.from({ length: 501 }, (_, i) => `o${i}`);
   it.each([
     [undefined, /no requestedSchema/],
     [[], /no requestedSchema/],
@@ -207,6 +232,7 @@ describe('getSchemaIssues', () => {
     [{ properties: {}, required: ['a'] }, /"a" is not described/],
     [{ properties: { a: { type: 'object' } } }, /"a" has an unsupported type/],
     [{ properties: tooMany }, /too many fields/],
+    [{ properties: { a: { type: 'string', enum: manyOptions } } }, /"a" has too many options/],
   ])('%j cannot', (schema, issue) => {
     expect(getSchemaIssues(schema).join()).toMatch(issue);
   });
@@ -296,6 +322,7 @@ describe('toSafeHttpUrl', () => {
     ['javascript:alert(1)', null],
     ['file:///etc/passwd', null],
     ['vscode://x', null],
+    [`https://a.example/${'x'.repeat(8192)}`, null],
     ['not a url', null],
     ['', null],
     [undefined, null],

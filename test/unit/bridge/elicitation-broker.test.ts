@@ -42,7 +42,7 @@ function setup() {
     options: Partial<Parameters<ElicitationBroker['beginRequest']>[0]> = {}
   ): { socket: Socket; scope: ElicitationScope } => {
     const socket = options.socket ?? ({ name: id } as unknown as Socket);
-    const elicit = { supported: true as const, interactive: true };
+    const elicit = { supported: true as const };
     return { socket, scope: broker.beginRequest({ id, elicit, ...options, socket }) };
   };
   const ask = (
@@ -146,6 +146,19 @@ describe('whom the broker asks', () => {
     expect(await ask(forTask('t2'))).toBe('unattended');
   });
 
+  it('nobody when it comes after its request has ended, even if another is in progress', async () => {
+    const { begin, ask, asked } = setup();
+    const { scope: timedOut } = begin('r1');
+    const late = timedOut.run(async () => {
+      await Promise.resolve();
+      return await ask(FORM);
+    });
+    timedOut.end();
+    begin('r2');
+    expect(await late).toBe('unattended');
+    expect(asked()).toEqual([]);
+  });
+
   it('logs the fields or the URL it could not ask about, sanitized', async () => {
     const { ask, logs } = setup();
     await ask({ ...FORM, message: 'Hi\x1b[2J\nthere' });
@@ -179,6 +192,18 @@ describe('what the broker refuses to ask', () => {
     for (let i = 0; i < 4; i++) void ask(FORM);
     expect(await ask(FORM)).toEqual({ action: 'decline' });
     expect(asked()).toHaveLength(4);
+  });
+
+  it('again and again on one request', async () => {
+    const { begin, ask, asked, reply } = setup();
+    begin('r1');
+    for (let i = 0; i < 25; i++) {
+      const outcome = ask(FORM);
+      reply({ action: 'decline' }, i);
+      await outcome;
+    }
+    expect(await ask(FORM)).toEqual({ action: 'decline' });
+    expect(asked()).toHaveLength(25);
   });
 });
 

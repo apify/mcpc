@@ -20,6 +20,15 @@ export const MAX_ELICIT_FIELDS = 20;
 /** Cap on the length of the server's message. */
 export const MAX_ELICIT_MESSAGE_CHARS = 2000;
 
+/** Cap on the length of a default value, as JSON. */
+const MAX_ELICIT_DEFAULT_CHARS = 1000;
+
+/** Cap on the number of options of one field. */
+const MAX_ELICIT_OPTIONS = 500;
+
+/** Cap on the length of a URL to show or open. */
+const MAX_URL_CHARS = 8192;
+
 /** How a field should be collected/validated. */
 export type ElicitFieldKind =
   'string' | 'number' | 'integer' | 'boolean' | 'enum' | 'multiselect' | 'unknown';
@@ -132,24 +141,20 @@ export function getEnumOptions(def: PrimitiveSchemaDefinition): ElicitEnumOption
   return parseConstTitleOptions(loose.oneOf);
 }
 
-/** The field's default value, when the server provided a type-plausible one. */
+/**
+ * The field's default value, when it is one the user could have entered. It is sent when the
+ * user just presses Enter, so it also has to be exactly what they are shown: short, and
+ * without characters that the terminal hides.
+ */
 export function getFieldDefault(def: PrimitiveSchemaDefinition): ElicitContentValue | undefined {
   const value = asLoose(def).default;
   if (value === undefined || value === null) return undefined;
-  switch (classifyField(def)) {
-    case 'string':
-    case 'enum':
-      return typeof value === 'string' ? value : undefined;
-    case 'number':
-    case 'integer':
-      return typeof value === 'number' ? value : undefined;
-    case 'boolean':
-      return typeof value === 'boolean' ? value : undefined;
-    case 'multiselect':
-      return isStringArray(value) ? value : undefined;
-    default:
-      return undefined;
+  const shown = JSON.stringify(value);
+  if (shown.length > MAX_ELICIT_DEFAULT_CHARS || sanitizeForTerminal(shown) !== shown) {
+    return undefined;
   }
+  const checked = validateFieldValue(def, value);
+  return checked.ok ? checked.value : undefined;
 }
 
 /**
@@ -211,7 +216,8 @@ export function describeField(
   return `${name} (${attrs.join(', ')})${doc ? ` — ${doc}` : ''}`;
 }
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Each character fits only one part of the pattern, so that matching takes linear time
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_TIME_PATTERN = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i;
 
@@ -407,7 +413,8 @@ export type ElicitContentResult =
 
 /**
  * Check whether a requested schema is one mcpc can satisfy at all:
- * a sane field count, no field of unknown type, no required field left undescribed.
+ * a sane number of fields and options, no field of unknown type, no required field left
+ * undescribed.
  * An empty array means the form can be filled in. A form without fields is valid: it is a
  * plain confirmation.
  */
@@ -425,6 +432,12 @@ export function getSchemaIssues(schema: unknown): string[] {
     ...names
       .filter((name) => classifyField(properties[name] as PrimitiveSchemaDefinition) === 'unknown')
       .map((name) => `field "${name}" has an unsupported type`),
+    ...names
+      .filter((name) => {
+        const options = getEnumOptions(properties[name] as PrimitiveSchemaDefinition);
+        return options !== null && options.length > MAX_ELICIT_OPTIONS;
+      })
+      .map((name) => `field "${name}" has too many options`),
     ...required
       .filter((name) => !names.includes(name))
       .map((name) => `required field "${name}" is not described`),
@@ -517,15 +530,17 @@ export function sanitizeForTerminal(
 
 /**
  * The canonical form of a server-provided URL when it may be shown to the user or opened in a
- * browser, or null for anything but http/https (`javascript:`, `file:`, app schemes). The
+ * browser, or null for anything but http/https (`javascript:`, `file:`, app schemes) and for
+ * one that is too long. The
  * canonical form is pure ASCII (punycode host, percent-encoded path), so it can neither carry
  * terminal escapes nor pass one host off as another.
  */
 export function toSafeHttpUrl(url: unknown): string | null {
   if (typeof url !== 'string') return null;
   try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null;
+    const { protocol, href } = new URL(url);
+    const isSafe = (protocol === 'https:' || protocol === 'http:') && href.length <= MAX_URL_CHARS;
+    return isSafe ? href : null;
   } catch {
     return null;
   }
@@ -548,7 +563,7 @@ export function elicitationErrorHint(
   message: string,
   session: { sessionName: string; server?: string | undefined; elicitation: boolean }
 ): string | undefined {
-  const { code, data } = isRecord(error) || error instanceof Error ? asErrorLike(error) : {};
+  const { code, data } = (error ?? {}) as { code?: unknown; data?: unknown };
   const details = isRecord(data) ? data : {};
   const isUrlRequired = code === URL_ELICITATION_REQUIRED || message.includes('-32042');
 
@@ -578,8 +593,4 @@ export function elicitationErrorHint(
     `  mcpc ${session.sessionName} close\n` +
     `  mcpc connect ${session.server ?? '<server>'} ${session.sessionName} --elicit`
   );
-}
-
-function asErrorLike(error: object): { code?: unknown; data?: unknown } {
-  return error as { code?: unknown; data?: unknown };
 }

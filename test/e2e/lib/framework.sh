@@ -365,7 +365,7 @@ run_mcpc() {
 }
 
 # Run mcpc in a terminal (a pty), typing answers as the program asks:
-#   run_mcpc_in_terminal "email" "me@example.com" "Send this?" "" -- @session tools-call x
+#   run_mcpc_in_terminal "email" "me@example.com" "Send this?" "y" -- @session tools-call x
 # Each pair is a text to wait for and the line to type then (or <ctrl-c>, <ctrl-d>, <esc>).
 # Results: STDOUT, TERMINAL (what the terminal showed: stderr and the echo), EXIT_CODE.
 # Not available on Windows.

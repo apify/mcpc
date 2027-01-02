@@ -37,7 +37,7 @@ run_mcpc_in_terminal \
   "Invalid:" "me@example.com" \
   "priority [" "2" \
   "subscribe [" "y" \
-  "Send this?" "" \
+  "Send this?" "y" \
   -- --json "$SESSION" tools-call elicit-demo message:="Who are you?"
 assert_success
 assert_json_eq "$STDOUT" '.content[0].text' \
@@ -58,7 +58,7 @@ test_pass
 test_case "the review can go back to edit"
 run_mcpc_in_terminal "email:" "me@example.com" "priority [" "" "subscribe [" "" \
   "Send this?" "e" "email [" "you@example.com" "priority [" "" "subscribe [" "" \
-  "Send this?" "" -- "$SESSION" tools-call elicit-demo message:=hi
+  "Send this?" "y" -- "$SESSION" tools-call elicit-demo message:=hi
 assert_success
 assert_contains "$STDOUT" '"email":"you@example.com"'
 test_pass
@@ -92,7 +92,7 @@ test_pass
 
 test_case "what the user enters is not logged"
 run_mcpc_in_terminal "email:" "secret@example.com" "priority [" "" "subscribe [" "" \
-  "Send this?" "" -- "$SESSION" --verbose tools-call elicit-demo message:=hi
+  "Send this?" "y" -- "$SESSION" --verbose tools-call elicit-demo message:=hi
 assert_success
 assert_contains "$STDOUT" "secret@example.com"
 if grep -rq "secret@example.com" "$MCPC_HOME_DIR/logs"; then
@@ -110,7 +110,7 @@ if [[ "$E2E_SERVER_PROTOCOL" == "legacy" ]]; then
 else
   # On 2026-07-28 the request is finished while mcpc asks, so there is no hurry
   run_mcpc_in_terminal "email:" "me@example.com" "priority [" "" "subscribe [" "" \
-    "Send this?" "" -- --timeout 2 "$SESSION" tools-call elicit-demo message:=hi
+    "Send this?" "y" -- --timeout 2 "$SESSION" tools-call elicit-demo message:=hi
   assert_success
   assert_not_contains "$TERMINAL" "Times out"
 fi
@@ -120,7 +120,7 @@ test_pass
 
 test_case "the spinner of --task makes way for the prompt, and comes back"
 run_mcpc_in_terminal "email:" "me@example.com" "priority [" "" "subscribe [" "" \
-  "Send this?" "" "Running tool" "" \
+  "Send this?" "y" "Running tool" "" \
   -- "$SESSION" tools-call --task elicit-task delayMs:=300
 assert_success
 assert_contains "$STDOUT" '"action":"accept"'
@@ -134,7 +134,7 @@ run_mcpc --json "$SESSION" tools-call --detach elicit-task delayMs:=1500
 assert_success
 TASK_ID=$(json_get '.taskId')
 run_mcpc_in_terminal "for task $TASK_ID" "me@example.com" "priority [" "" "subscribe [" "" \
-  "Send this?" "" -- "$SESSION" tasks-result "$TASK_ID"
+  "Send this?" "y" -- "$SESSION" tasks-result "$TASK_ID"
 assert_success
 assert_contains "$STDOUT" '"email":"me@example.com"'
 test_pass
@@ -147,7 +147,7 @@ assert_success
 assert_contains "$STDOUT" '{"action":"accept","completed":true}'
 assert_contains "$TERMINAL" "URL: $TEST_SERVER_URL/challenge/"
 assert_file_not_exists "$E2E_OPENED_URLS"
-run_mcpc_in_terminal "in the browser?" "" -- "$SESSION" tools-call elicit-url completeAfterMs:=200
+run_mcpc_in_terminal "in the browser?" "y" -- "$SESSION" tools-call elicit-url completeAfterMs:=200
 assert_success
 assert_contains "$STDOUT" '{"action":"accept","completed":true}'
 assert_contains "$(cat "$E2E_OPENED_URLS")" "$TEST_SERVER_URL/challenge/"

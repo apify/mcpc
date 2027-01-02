@@ -704,8 +704,6 @@ export type EventStreamUpdate =
  */
 export interface ElicitRequestOptions {
   supported: true;
-  /** Whether the CLI can prompt a user (stdin and stderr are TTYs). */
-  interactive?: boolean;
 }
 
 /** The flat object schema of a form elicitation: primitive fields only, no nesting. */

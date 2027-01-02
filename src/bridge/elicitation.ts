@@ -22,7 +22,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'crypto';
 import type { Socket } from 'net';
-import type { ElicitationRequest } from '../core/input-flow.js';
+import { MAX_ELICITATIONS_PER_REQUEST, type ElicitationRequest } from '../core/input-flow.js';
 import type { Logger } from '../lib/logger.js';
 import type {
   ElicitAnswer,
@@ -87,6 +87,8 @@ interface RequestEntry {
   /** When the request times out, unless nothing is timing it. */
   readonly deadlineMillis: number | undefined;
   readonly taskIds: Set<string>;
+  /** Elicitations passed to the CLI so far. */
+  askedCount: number;
   ended: boolean;
 }
 
@@ -133,6 +135,7 @@ export class ElicitationBroker {
         ? undefined
         : Date.now() + (options.timeoutMillis ?? this.options.getDefaultTimeoutMillis()),
       taskIds: new Set(),
+      askedCount: 0,
       ended: false,
     };
     this.requests.set(entry.id, entry);
@@ -189,6 +192,12 @@ export class ElicitationBroker {
       );
       return DECLINE;
     }
+    // Nothing else stops a server that asks again and again on one request up to 2025-11-25
+    if (entry.askedCount >= MAX_ELICITATIONS_PER_REQUEST) {
+      this.logger.debug(`Declined an elicitation: request ${entry.id} has had too many`);
+      return DECLINE;
+    }
+    entry.askedCount += 1;
     return await this.ask(entry, question, request, request.flow?.taskId ?? relatedTaskId);
   }
 
@@ -205,7 +214,7 @@ export class ElicitationBroker {
 
     if (params.mode === 'url') {
       const url = toSafeHttpUrl(params.url);
-      if (!url) return decline('its URL is missing or not http(s)');
+      if (!url) return decline('its URL is missing, too long or not http(s)');
       const { elicitationId } = params;
       return {
         mode: 'url',
@@ -230,7 +239,8 @@ export class ElicitationBroker {
 
     const origin = this.origin.getStore();
     if (origin === 'external') return undefined;
-    if (origin && !origin.ended) return origin;
+    // One that comes after its request has ended must not fall to another command
+    if (origin) return origin.ended ? undefined : origin;
     // A 2026-07-28 request that no CLI made is the bridge's own (a resource being synced)
     if (isOriginKnown) return undefined;
 

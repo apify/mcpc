@@ -262,7 +262,7 @@ async function main() {
                 [sessionArg, 'tools-call', 'test_client_elicitation_defaults', '{}'],
                 [
                     ...['name [', '', 'age [', '', 'score [', '', 'status [', ''],
-                    ...['verified [', '', 'Send this?', ''],
+                    ...['verified [', '', 'Send this?', 'y'],
                 ]
             );
             return;
@@ -275,7 +275,7 @@ async function main() {
             const answer = (tool) =>
                 runMcpcInTerminal(
                     [sessionArg, 'tools-call', tool, '{}'],
-                    ['confirmed', 'y', 'Send this?', '']
+                    ['confirmed', 'y', 'Send this?', 'y']
                 );
             await Promise.all([
                 answer('test_mrtr_echo_state'),

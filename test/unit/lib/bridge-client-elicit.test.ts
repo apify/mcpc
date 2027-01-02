@@ -6,7 +6,7 @@ import net from 'net';
 import { rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { BridgeClient, type ElicitHandler } from '../../../src/lib/bridge-client.js';
+import { BridgeClient } from '../../../src/lib/bridge-client.js';
 import { IpcTimeoutError, NetworkError } from '../../../src/lib/errors.js';
 import type {
   ElicitCancelReason,
@@ -75,18 +75,16 @@ describe.skipIf(process.platform === 'win32')('BridgeClient elicitation', () => 
     void client.request('callTool').catch(() => {});
     expect(await nextRequest()).not.toHaveProperty('elicit');
     received.length = 0;
-    client.setElicitHandler(async () => ({ action: 'decline' }), { interactive: false });
+    client.setElicitHandler(async () => ({ action: 'decline' }));
     void client.request('callTool').catch(() => {});
-    expect((await nextRequest()).elicit).toEqual({ supported: true, interactive: false });
+    expect((await nextRequest()).elicit).toEqual({ supported: true });
     received.length = 0;
     void client.stream('streamEvents', {}, () => {}).catch(() => {});
-    expect((await nextRequest()).elicit).toEqual({ supported: true, interactive: false });
+    expect((await nextRequest()).elicit).toEqual({ supported: true });
   });
 
   it('sends the answer of the handler, and the request goes on', async () => {
-    client.setElicitHandler(async () => ({ action: 'accept', content: { a: 1 } }), {
-      interactive: true,
-    });
+    client.setElicitHandler(async () => ({ action: 'accept', content: { a: 1 } }));
     const result = client.request('callTool');
     const { id } = await nextRequest();
     send({ type: 'elicit-request', id: id!, elicitRequest: form('e1') });
@@ -99,30 +97,13 @@ describe.skipIf(process.platform === 'win32')('BridgeClient elicitation', () => 
   it('declines without a handler, and when the handler fails', async () => {
     send({ type: 'elicit-request', id: 'r', elicitRequest: form('e1') });
     await until(() => answers()[0]);
-    client.setElicitHandler(() => Promise.reject(new Error('broken')), { interactive: true });
+    client.setElicitHandler(() => Promise.reject(new Error('broken')));
     send({ type: 'elicit-request', id: 'r', elicitRequest: form('e2') });
     await until(() => answers()[1]);
     expect(answers()).toEqual([
       { elicitId: 'e1', action: 'decline' },
       { elicitId: 'e2', action: 'decline' },
     ]);
-  });
-
-  it('asks one question at a time, and skips one that was called off meanwhile', async () => {
-    const log: string[] = [];
-    const handler: ElicitHandler = async ({ elicitId }) => {
-      log.push(`start ${elicitId}`);
-      await sleep(40);
-      log.push(`end ${elicitId}`);
-      return { action: 'decline' };
-    };
-    client.setElicitHandler(handler, { interactive: true });
-    for (const id of ['e1', 'e2', 'e3']) {
-      send({ type: 'elicit-request', id: 'r', elicitRequest: form(id) });
-    }
-    send({ type: 'elicit-cancel', id: 'r', elicitCancel: { elicitId: 'e2', reason: 'complete' } });
-    await until(() => answers()[1]);
-    expect(log).toEqual(['start e1', 'end e1', 'start e3', 'end e3']);
   });
 
   it('tells the handler when its question is called off', async () => {
@@ -134,8 +115,7 @@ describe.skipIf(process.platform === 'win32')('BridgeClient elicitation', () => 
             reasons.push(reason);
             resolve({ action: 'cancel' });
           });
-        }),
-      { interactive: true }
+        })
     );
     send({ type: 'elicit-request', id: 'r', elicitRequest: form('e1') });
     await sleep(20);
@@ -150,13 +130,10 @@ describe.skipIf(process.platform === 'win32')('BridgeClient elicitation', () => 
 
   it('reports the completion of a browser step after it was accepted', async () => {
     const reasons: ElicitCancelReason[] = [];
-    client.setElicitHandler(
-      async (_request, { onCancel }) => {
-        onCancel((reason) => reasons.push(reason));
-        return { action: 'accept' };
-      },
-      { interactive: true }
-    );
+    client.setElicitHandler(async (_request, { onCancel }) => {
+      onCancel((reason) => reasons.push(reason));
+      return { action: 'accept' };
+    });
     const url: ElicitRequestPayload = {
       elicitId: 'e1',
       mode: 'url',
@@ -170,22 +147,22 @@ describe.skipIf(process.platform === 'win32')('BridgeClient elicitation', () => 
     expect(reasons).toEqual(['complete']);
   });
 
-  it('closes an open prompt when the bridge goes away', async () => {
+  it('calls off every question when the bridge goes away', async () => {
     const reasons: ElicitCancelReason[] = [];
     client.setElicitHandler(
       (_request, { onCancel }) =>
         new Promise(() => {
           onCancel((reason) => reasons.push(reason));
-        }),
-      { interactive: true }
+        })
     );
     const result = client.request('callTool');
     const { id } = await nextRequest();
     send({ type: 'elicit-request', id: id!, elicitRequest: form('e1') });
+    send({ type: 'elicit-request', id: id!, elicitRequest: form('e2') });
     await sleep(20);
     connection.destroy();
     await expect(result).rejects.toThrow(NetworkError);
-    expect(reasons).toEqual(['request-ended']);
+    expect(reasons).toEqual(['request-ended', 'request-ended']);
   });
 });
 
@@ -206,8 +183,7 @@ describe.skipIf(process.platform === 'win32')('BridgeClient timeout during a pro
 
       let answer!: () => void;
       client.setElicitHandler(
-        () => new Promise((resolve) => (answer = () => resolve({ action: 'decline' }))),
-        { interactive: true }
+        () => new Promise((resolve) => (answer = () => resolve({ action: 'decline' })))
       );
       let failure: unknown;
       const timeoutSecs = 10;

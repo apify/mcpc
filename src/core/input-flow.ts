@@ -42,7 +42,7 @@ export type ElicitationHandler = (
 const URL_RECHECK_MILLIS = 3_000;
 
 /** How many elicitations one request may put in front of the user. */
-const MAX_ELICITATIONS_PER_REQUEST = 25;
+export const MAX_ELICITATIONS_PER_REQUEST = 25;
 
 /** How often in a row a request may come back without asking for anything (the SDK's limit). */
 const MAX_IDLE_ROUNDS = 10;

@@ -9,6 +9,7 @@
  * against drift on SDK upgrades.
  */
 
+import { sanitizeForTerminal } from '../lib/elicitation.js';
 import { EVENTS_EXTENSION_KEY, SKILLS_EXTENSION_KEY, TASKS_EXTENSION_KEY } from './extensions.js';
 
 /** Modern-era protocol revisions (2026-07-28 and later), newest first. */
@@ -110,17 +111,21 @@ export function taskInputRequiredMessage(
   methods: readonly string[],
   elicitationEnabled = false
 ): string {
+  const id = sanitizeForTerminal(taskId, { singleLine: true });
+  // The server chose the ID: never suggest to run one that means something to a shell
+  const run = (command: string): string =>
+    /^[\w.:-]+$/.test(taskId) ? `${command} ${id}` : command;
   const wanted = methods.length > 0 ? ` (${methods.join(', ')})` : '';
   const onlyElicitation = methods.every((method) => method === 'elicitation/create');
   const reason = !onlyElicitation
     ? `which mcpc cannot provide (it has no LLM)`
     : elicitationEnabled
-      ? `and nobody was there to answer. To answer it, run tasks-result ${taskId} in a terminal`
+      ? `and nobody was there to answer. To answer it, run ${run('tasks-result')} in a terminal`
       : `which this session does not provide: connect it with --elicit to be asked`;
   return (
-    `Task ${taskId} is waiting for input from the client${wanted}, ${reason}. ` +
+    `Task ${id} is waiting for input from the client${wanted}, ${reason}. ` +
     `The task stays on the server until it is answered, times out, or is cancelled with ` +
-    `tasks-cancel ${taskId}`
+    run('tasks-cancel')
   );
 }
 

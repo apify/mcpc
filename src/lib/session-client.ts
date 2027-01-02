@@ -60,7 +60,7 @@ export class SessionClient implements IMcpClient {
   private bridgeClient: BridgeClient;
   private sessionName: string;
   private requestTimeoutSecs?: number; // Per-request timeout in seconds
-  private elicitHandler?: { handler: ElicitHandler; interactive: boolean };
+  private elicitHandler?: ElicitHandler;
 
   constructor(sessionName: string, bridgeClient: BridgeClient) {
     this.sessionName = sessionName;
@@ -77,18 +77,15 @@ export class SessionClient implements IMcpClient {
   /**
    * Answer the elicitations the commands of this client cause (see BridgeClient).
    */
-  setElicitHandler(handler: ElicitHandler, options: { interactive: boolean }): void {
-    this.elicitHandler = { handler, ...options };
-    this.bridgeClient.setElicitHandler(handler, options);
+  setElicitHandler(handler: ElicitHandler): void {
+    this.elicitHandler = handler;
+    this.bridgeClient.setElicitHandler(handler);
   }
 
   /** Connect to the bridge that replaced a crashed one. */
   private async reconnectTo(pid: number): Promise<void> {
     this.bridgeClient = new BridgeClient(getSocketPath(this.sessionName, pid));
-    if (this.elicitHandler) {
-      const { handler, interactive } = this.elicitHandler;
-      this.bridgeClient.setElicitHandler(handler, { interactive });
-    }
+    if (this.elicitHandler) this.bridgeClient.setElicitHandler(this.elicitHandler);
     await this.bridgeClient.connect();
   }
 

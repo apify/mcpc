@@ -72,11 +72,11 @@ describe('SessionClient.setElicitHandler', () => {
     } as unknown as BridgeClient;
     const client = new SessionClient('@test', bridge);
     const handler = vi.fn();
-    client.setElicitHandler(handler, { interactive: true });
-    expect(setElicitHandler).toHaveBeenCalledWith(handler, { interactive: true });
+    client.setElicitHandler(handler);
+    expect(setElicitHandler).toHaveBeenCalledWith(handler);
 
     await client.listTools();
-    expect(replacementSetElicitHandler).toHaveBeenCalledWith(handler, { interactive: true });
+    expect(replacementSetElicitHandler).toHaveBeenCalledWith(handler);
   });
 });
 

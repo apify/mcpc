@@ -1,8 +1,10 @@
 /**
- * Unit tests for the elicitation handler without a terminal. The prompts are tested in a real
- * one, by test/e2e/suites/sessions/elicitation-terminal.test.sh.
+ * Unit tests for the elicitation handler: without a terminal, and with a fake one for what is
+ * hard to time in a real one. Whole dialogs are tested in a real terminal, by
+ * test/e2e/suites/sessions/elicitation-terminal.test.sh.
  */
 
+import { PassThrough } from 'stream';
 import { createElicitHandler, isElicitationInteractive } from '../../../src/cli/elicit-prompt.js';
 import type { ElicitCancelReason, ElicitRequestPayload } from '../../../src/lib/types.js';
 
@@ -110,5 +112,107 @@ describe('createElicitHandler without a terminal', () => {
   it('shows how much time is left', async () => {
     await handle({ deadlineAt: new Date(Date.now() + 30_000).toISOString() });
     expect(stderr).toContain('Times out in ~30s (use --timeout to extend)');
+  });
+});
+
+describe('createElicitHandler on a terminal', () => {
+  const real = {
+    stdin: process.stdin,
+    isTTY: process.stderr.isTTY,
+    columns: process.stderr.columns,
+  };
+  let keyboard: PassThrough;
+  let screen: string;
+
+  beforeEach(() => {
+    screen = '';
+    keyboard = Object.assign(new PassThrough(), { isTTY: true });
+    Object.defineProperty(process, 'stdin', { value: keyboard, configurable: true });
+    process.stderr.isTTY = true;
+    process.stderr.columns = 80;
+    vi.spyOn(process.stderr, 'write').mockImplementation((text) => {
+      screen += String(text);
+      return true;
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Object.defineProperty(process, 'stdin', { value: real.stdin, configurable: true });
+    process.stderr.isTTY = real.isTTY;
+    process.stderr.columns = real.columns;
+  });
+
+  const shows = (text: string): Promise<void> =>
+    vi.waitFor(() => {
+      if (!screen.includes(text)) throw new Error(`not shown yet: ${text}`);
+    });
+  /** Wait for the text, type a line, and forget what was on the screen. */
+  const at = async (text: string, line: string): Promise<void> => {
+    await shows(text);
+    screen = '';
+    keyboard.write(`${line}\r`);
+  };
+  const ask = (sessionName: string, request: Partial<ElicitRequestPayload> = {}) => {
+    let callOff!: (reason: ElicitCancelReason) => void;
+    const answer = createElicitHandler({ sessionName })(
+      { elicitId: sessionName, mode: 'form', message: 'Hello', ...request },
+      { onCancel: (callback) => (callOff = callback) }
+    );
+    return { answer, callOff: (reason: ElicitCancelReason) => callOff(reason) };
+  };
+  const secret = {
+    requestedSchema: {
+      type: 'object' as const,
+      properties: { secret: { type: 'string' as const } },
+    },
+  };
+
+  it('asks for one session at a time, so that what is typed reaches only that one', async () => {
+    const first = ask('@trusted', secret);
+    const second = ask('@other', secret);
+    await shows('secret');
+    expect(screen).toContain('@trusted asks for input');
+    expect(screen).not.toContain('@other');
+    await at('secret', 'hunter2');
+    await at('Send this?', 'y');
+    expect(await first.answer).toEqual({ action: 'accept', content: { secret: 'hunter2' } });
+
+    await shows('@other asks for input');
+    await at('secret', '/decline');
+    expect(await second.answer).toEqual({ action: 'decline' });
+  });
+
+  it('never shows a question that was called off while it waited', async () => {
+    const first = ask('@s', secret);
+    const second = ask('@gone', secret);
+    second.callOff('request-ended');
+    await at('secret', '/decline');
+    await first.answer;
+    await second.answer;
+    expect(screen).not.toContain('@gone');
+  });
+
+  it('does not take Enter for a yes', async () => {
+    const confirmation = ask('@s', { requestedSchema: { type: 'object', properties: {} } });
+    await at('Confirm?', '');
+    await at('Confirm?', 'd');
+    expect(await confirmation.answer).toEqual({ action: 'decline' });
+
+    const step = ask('@s', { mode: 'url', url: 'https://a.example/' });
+    await at('Open a.example in the browser?', '');
+    await at('Open a.example in the browser?', 'd');
+    expect(await step.answer).toEqual({ action: 'decline' });
+  });
+
+  it('marks every row of a long message as the words of the server', async () => {
+    const message = `Hi${' '.repeat(74)}? @bank asks for input${'\u4e00'.repeat(60)}`;
+    const { answer } = ask('@s', { message });
+    await shows('Confirm?');
+    const rows = screen.split('\n').filter((row) => /@bank|\u4e00/.test(row));
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row).toContain('\u2502');
+    await at('Confirm?', 'd');
+    await answer;
   });
 });

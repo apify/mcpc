@@ -14,7 +14,7 @@ import { getAuthProfile } from '../lib/auth/profiles.js';
 import { formatSessionLine } from './output.js';
 import { DEFAULT_AUTH_PROFILE } from '../lib/auth/oauth-utils.js';
 import { parseHeaderFlags } from './parser.js';
-import { createElicitHandler, isElicitationInteractive } from './elicit-prompt.js';
+import { createElicitHandler } from './elicit-prompt.js';
 
 const logger = createLogger('cli');
 
@@ -216,7 +216,7 @@ export async function withMcpClient<T>(
         sessionName: target,
         server: session?.server.url ?? session?.server.command,
       });
-      client.setElicitHandler(handler, { interactive: isElicitationInteractive() });
+      client.setElicitHandler(handler);
       return callback(client, context);
     },
     sessionOpts

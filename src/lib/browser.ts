@@ -8,6 +8,9 @@ import { createLogger } from './logger.js';
 
 const logger = createLogger('browser');
 
+/** How long a launcher gets to report a problem. */
+const LAUNCH_TIMEOUT_MILLIS = 1_000;
+
 /**
  * Reject authorization URLs that are not plain `http:`/`https:` before they are
  * shown to the user or handed to the browser launcher.
@@ -62,23 +65,30 @@ export function getBrowserOpenCommand(
 /**
  * Open a URL in the default browser
  * Uses platform-specific commands (see `getBrowserOpenCommand`)
- * Returns true if the browser was opened successfully, false otherwise.
+ * Returns true if the browser was opened successfully, false otherwise. A launcher that is
+ * still running after a moment has opened it: some stay until the browser is closed.
  * Throws if the URL is not http(s) — that is a bad server, not a missing browser,
  * so it must not fall back to "paste this URL into your browser".
  */
 export async function tryOpenBrowser(url: URL): Promise<boolean> {
   const { command, args } = getBrowserOpenCommand(url);
+  const { spawn } = await import('child_process');
 
-  const { execFile } = await import('child_process');
-  const { promisify } = await import('util');
-  const execFileAsync = promisify(execFile);
-
-  try {
-    await execFileAsync(command, args);
-    logger.debug('Browser opened successfully');
-    return true;
-  } catch (error) {
-    logger.warn(`Failed to open browser: ${(error as Error).message}`);
-    return false;
-  }
+  const problem = await new Promise<string | undefined>((resolve) => {
+    // Never a shell (see above). unref: mcpc can exit while the launcher is running
+    const child = spawn(command, args, { stdio: 'ignore' });
+    child.unref();
+    const timer = setTimeout(() => resolve(undefined), LAUNCH_TIMEOUT_MILLIS);
+    child.once('error', (error) => {
+      clearTimeout(timer);
+      resolve(error.message);
+    });
+    child.once('exit', (code) => {
+      clearTimeout(timer);
+      resolve(code === 0 ? undefined : `${command} exited with code ${code}`);
+    });
+  });
+  if (problem !== undefined) logger.warn(`Failed to open browser: ${problem}`);
+  else logger.debug('Browser opened successfully');
+  return problem === undefined;
 }

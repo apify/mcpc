@@ -12,11 +12,15 @@
  * written to stderr, so that stdout stays clean for `--json` and for pipes. Nothing waits for
  * input that cannot come, and a form is never accepted without the user.
  *
+ * The server decides when a prompt appears, so it can appear under a key the user is about to
+ * press, or has already pressed. Enter alone therefore only moves on to the next question:
+ * sending a form and opening a browser take a "y".
+ *
  * All text that comes from the server is sanitized before it is shown. What the user enters
  * is echoed for review, but never logged.
  */
 
-import { createInterface, type Interface } from 'readline';
+import { createInterface } from 'readline';
 import { chalkStderr as chalk } from 'chalk';
 import type { ElicitHandler } from '../lib/bridge-client.js';
 import type {
@@ -73,8 +77,23 @@ export interface ElicitContext {
 
 type Signals = Parameters<ElicitHandler>[1];
 
+/** The elicitations being answered, one after another (see takeTurn). */
+let turns: Promise<unknown> = Promise.resolve();
+
+/**
+ * Run `answer` after all elicitations before it, of whatever session: a bulk `connect` talks to
+ * several servers at once, and what the user types must only ever reach the one that is asking.
+ */
+function takeTurn(signals: Signals, answer: () => Promise<ElicitAnswer>): Promise<ElicitAnswer> {
+  let isCalledOff = false;
+  signals.onCancel(() => (isCalledOff = true));
+  const turn = turns.then(() => (isCalledOff ? { action: 'cancel' as const } : answer()));
+  turns = turn.catch(() => {});
+  return turn;
+}
+
 export function createElicitHandler(context: ElicitContext): ElicitHandler {
-  return async (request, signals) => {
+  const answer: ElicitHandler = async (request, signals) => {
     const isInteractive = isElicitationInteractive();
     if (request.mode === 'form') {
       return isInteractive
@@ -88,6 +107,7 @@ export function createElicitHandler(context: ElicitContext): ElicitHandler {
       ? await withPrompt(signals, (prompt) => askUrl(prompt, context, request, url))
       : acceptUrl(context, request, url, signals);
   };
+  return (request, signals) => takeTurn(signals, () => answer(request, signals));
 }
 
 const print = (line = ''): void => {
@@ -96,6 +116,29 @@ const print = (line = ''): void => {
 
 const inline = (text: string): string =>
   sanitizeForTerminal(text, { maxChars: INLINE_TEXT_MAX_CHARS, singleLine: true });
+
+/**
+ * Print server text with `prefix` on every row it takes up. A terminal wraps long lines at the
+ * first column, where the server's words could pose as a line of ours.
+ */
+function printWrapped(prefix: string, text: string): void {
+  const columns = process.stderr.columns || Infinity;
+  const width = Math.max(columns - prefix.length - 1, 20);
+  let row = '';
+  let rowWidth = 0;
+  for (const char of text.replaceAll('\t', '  ')) {
+    // Anything beyond Latin may take two columns; counting too many only wraps earlier
+    const charWidth = char < '\u0300' ? 1 : 2;
+    if (rowWidth + charWidth > width) {
+      print(chalk.dim(prefix) + row);
+      row = '';
+      rowWidth = 0;
+    }
+    row += char;
+    rowWidth += charWidth;
+  }
+  print(chalk.dim(prefix) + row);
+}
 
 /** Who asks for what, and the server's own words, set off by a bar so they cannot pose as ours. */
 function printRequest(
@@ -111,7 +154,7 @@ function printRequest(
     `${chalk.cyan('?')} ${chalk.bold(`${context.sessionName}${server} ${what}${task}`)}${outcome}`
   );
   const message = sanitizeForTerminal(request.message, { maxChars: MAX_ELICIT_MESSAGE_CHARS });
-  for (const line of message.trim().split('\n')) print(`${chalk.dim('  │')} ${line}`);
+  for (const line of message.trim().split('\n')) printWrapped('  │ ', line);
   const remainingSecs = request.deadlineAt
     ? Math.round((Date.parse(request.deadlineAt) - Date.now()) / 1000)
     : 0;
@@ -131,7 +174,7 @@ function declineForm(context: ElicitContext, request: ElicitRequestPayload): Eli
   if (names.length > 0) print('  Requested fields:');
   for (const name of names) {
     const field = properties[name] as PrimitiveSchemaDefinition;
-    print(`  - ${inline(describeField(name, field, { required: required.includes(name) }))}`);
+    printWrapped('  - ', inline(describeField(name, field, { required: required.includes(name) })));
   }
   print(chalk.dim('  To answer, run the command in an interactive terminal.'));
   print();
@@ -201,7 +244,7 @@ async function withPrompt(
             return;
           }
           rejectQuestion = reject;
-          askQuestion(rl, query, resolve);
+          rl.question(query, resolve);
         }),
     });
     // From here on, all there is to hear is that the browser step is finished
@@ -215,10 +258,6 @@ async function withPrompt(
     rl.close();
     terminalHold?.resume();
   }
-}
-
-function askQuestion(rl: Interface, query: string, onAnswer: (answer: string) => void): void {
-  rl.question(query, onAnswer);
 }
 
 function answerForEndedPrompt(reason: PromptEnded['reason']): ElicitAnswer {
@@ -293,9 +332,8 @@ async function askForm(
   }
 }
 
-/** A value as it is shown to the user. Defaults come from the server, hence the sanitizing. */
-const show = (value: ElicitContentValue): string =>
-  sanitizeForTerminal(JSON.stringify(value), { singleLine: true });
+/** A value as it is shown to the user (JSON leaves no line breaks in it). */
+const show = (value: ElicitContentValue): string => sanitizeForTerminal(JSON.stringify(value));
 
 async function askField(
   prompt: Prompt,
@@ -307,9 +345,9 @@ async function askField(
   const defaultValue = options.previous ?? getFieldDefault(field);
 
   print();
-  print(`  ${inline(describeField(name, field, options))}`);
+  printWrapped('  ', inline(describeField(name, field, options)));
   getEnumOptions(field)?.forEach(({ value, label }, i) => {
-    print(`    ${i + 1}) ${inline(value)}${label ? chalk.dim(` (${inline(label)})`) : ''}`);
+    printWrapped('    ', `${i + 1}) ${inline(value)}${label ? ` (${inline(label)})` : ''}`);
   });
 
   const hints = [
@@ -345,13 +383,12 @@ async function askReview(
   hasFields: boolean
 ): Promise<'send' | 'edit' | 'decline' | 'cancel'> {
   const question = hasFields ? 'Send this?' : 'Confirm?';
-  const edit = hasFields ? ', e to edit' : '';
+  const yes = hasFields ? 'y to send, e to edit' : 'y for yes';
   for (;;) {
     const input = await prompt.ask(
-      `  ${chalk.bold(question)} ${chalk.dim(`[Enter for yes${edit}, d to decline, c to cancel]`)}: `
+      `  ${chalk.bold(question)} ${chalk.dim(`[${yes}, d to decline, c to cancel]`)}: `
     );
     switch (input.trim().toLowerCase()) {
-      case '':
       case 'y':
       case 'yes':
         return 'send';
@@ -386,10 +423,9 @@ async function askUrl(
   for (;;) {
     const input = await prompt.ask(
       `  ${chalk.bold(`Open ${host} in the browser?`)} ` +
-        `${chalk.dim('[Enter for yes, n to open it yourself, d to decline, c to cancel]')}: `
+        `${chalk.dim('[y for yes, n to open it yourself, d to decline, c to cancel]')}: `
     );
     switch (input.trim().toLowerCase()) {
-      case '':
       case 'y':
       case 'yes':
         if (!(await tryOpenBrowser(new URL(url)))) {

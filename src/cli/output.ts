@@ -40,6 +40,7 @@ import { isSessionCommandSupported } from './session-commands.js';
 import { getSession } from '../lib/sessions.js';
 import { getBridgeLogPath } from '../lib/log-reader.js';
 import { RpcError } from '../lib/errors.js';
+import { sanitizeForTerminal } from '../lib/elicitation.js';
 import { formatHostPort } from '../lib/utils.js';
 import { formatUsdc, usdToAtomic } from '../lib/x402/budget.js';
 import { isModernProtocolVersion, SERVER_INFO_META_KEY } from '../core/protocol.js';
@@ -1621,7 +1622,7 @@ export function formatTask(task: AnyTask, options: { sessionName?: string } = {}
       });
       const canAnswer = methods.length > 0 && methods.every((m) => m === 'elicitation/create');
       const hint = canAnswer
-        ? `run: mcpc ${options.sessionName ?? '@session'} tasks-result ${task.taskId}, ` +
+        ? `run: mcpc ${options.sessionName ?? '@session'} tasks-result ${quoteShellArg(sanitizeForTerminal(task.taskId))}, ` +
           'in a session connected with --elicit'
         : 'mcpc cannot answer this; cancel the task or wait';
       lines.push(
