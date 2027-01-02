@@ -19,12 +19,14 @@ Each version opens with a one-line summary, which also opens its GitHub release.
 
 ### Changed
 
+- `mcpc connect` to a session that is already running now fails when its options (flags, headers or config entry) differ from the session's own, and lists the differences. Before, it reported success and ignored them.
 - `mcpc @session --help` now lists only the commands the session's server supports, under "Available commands". `mcpc --help` still lists all of them.
 
 ### Fixed
 
 - Options that take a time now always fail on a value that is empty, zero, negative, not a duration or too long. Before, `mcpc @session --timeout` without a value was ignored, and `x402 sign --expiry 5m` meant 5 seconds.
 - The MCP proxy (`connect --proxy`) passes on the server's JSON-RPC errors with their own code, message and data. Before, every error reached its clients as code 2, an mcpc exit code.
+- Repeating `mcpc connect` with the same `--proxy` on a running session no longer fails because the session's own proxy uses the port.
 - Tool results and other server responses can now be up to 100 MB instead of 10 MB, so large images returned inline are no longer lost.
 - A one-off `--timeout` no longer applies to other commands running on the same session at the same time. Before, a command started while another one with `--timeout 5` was still running also timed out after 5 seconds.
 - `prompts-list` shows its usual list also when the server's first prompt takes no arguments. Before, it printed the raw fields of every prompt instead.

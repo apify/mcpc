@@ -70,6 +70,7 @@ import chalk from 'chalk';
 // human-mode bulk connects and costs ~50 ms at import.
 import { createLogger } from '../../lib/logger.js';
 import { parseProxyArg } from '../parser.js';
+import { listSettingChanges } from '../session-settings.js';
 import {
   loadConfig,
   listServers,
@@ -328,9 +329,6 @@ export async function connectSession(
   if (options.proxy) {
     proxyConfig = parseProxyArg(options.proxy);
     logger.debug(`Proxy config: ${formatHostPort(proxyConfig.host, proxyConfig.port)}`);
-
-    // Validate the proxy can bind before starting the bridge
-    await checkProxyBindable(proxyConfig.host, proxyConfig.port);
   }
 
   // Validate proxy-bearer-token is only used with --proxy
@@ -364,12 +362,18 @@ export async function connectSession(
     const bridgeStatus = getBridgeStatus(existingSession);
 
     if (bridgeStatus === 'live') {
-      // What the client can do is settled when it connects, so a running session cannot
-      // start taking elicitations
-      if (options.elicit && !existingSession.elicitation) {
+      // Settings take effect only when connecting, so a session that runs with others than
+      // this command asks for must not be reported as if the command had been carried out.
+      const changes = await listSettingChanges(existingSession, {
+        ...options,
+        server: serverConfig,
+        proxy: proxyConfig,
+        elicitation: options.elicit,
+      });
+      if (changes.length > 0) {
         throw new ClientError(
-          `Session ${name} is already running without --elicit, which takes effect only when ` +
-            `connecting. To turn it on, first run: mcpc ${name} close`
+          `Session ${name} is already running with different settings (${changes.join(', ')}). ` +
+            `To change them, first run: mcpc ${name} close`
         );
       }
       // Session exists and bridge is running - just show server info
@@ -407,6 +411,12 @@ export async function connectSession(
     } catch {
       // Bridge may already be stopped
     }
+  }
+
+  // Validate the proxy can bind before starting the bridge, and after the session's own old
+  // bridge, which may hold the port, is gone
+  if (proxyConfig) {
+    await checkProxyBindable(proxyConfig.host, proxyConfig.port);
   }
 
   // Detect conflicting auth flags: --profile and --header "Authorization: ..." are mutually exclusive

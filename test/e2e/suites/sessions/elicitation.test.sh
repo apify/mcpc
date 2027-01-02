@@ -54,8 +54,9 @@ assert_json "$STDERR" '.error | contains("--elicit")'
 test_pass
 
 test_case "--elicit is refused on a running session that does not have it"
-run_mcpc connect "$TEST_SERVER_URL" "$PLAIN" --elicit
+run_mcpc connect "$TEST_SERVER_URL" "$PLAIN" --header "X-Test: true" --elicit
 assert_exit_code 1
+assert_contains "$STDERR" "(--elicit: off → on)"
 assert_contains "$STDERR" "mcpc $PLAIN close"
 run_mcpc --json "$PLAIN"
 assert_json "$STDOUT" '._mcpc.clientCapabilities | has("elicitation") | not'

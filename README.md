@@ -424,6 +424,11 @@ A session name stays bound to the server it was created for. Running `connect` a
 same name and server revives the session if its bridge is down, using the options of that
 command; with a different server it is refused, so close the session first or pick another name.
 
+Always pass `connect` all the options you want. If the session is already running, `connect`
+succeeds only when they are the same as the session's own, including headers and the config
+entry. Otherwise it fails and lists what differs; to apply the new options, close the session
+and connect again.
+
 ### Session lifecycle
 
 Session metadata is saved in `~/.mcpc/sessions.json`, [authentication tokens](#authentication)
