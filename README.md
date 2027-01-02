@@ -1320,6 +1320,8 @@ cursor=$(mcpc --json @ci events-poll build.finished | jq -r .cursor)
 mcpc --json @ci events-poll build.finished --cursor "$cursor"
 ```
 
+![mcpc events-list, events-get, events-stream and events-poll demo](https://raw.githubusercontent.com/apify/mcpc/main/docs/vhs/events.gif?v=1)
+
 `events-stream` and `events-poll` work the same whether the server delivers the events by polling or by a
 push stream, so there is nothing to look up first.
 
@@ -1528,6 +1530,8 @@ mcpc connect mcp.example.com @example --elicit
 # Waiting for you counts towards the timeout of the call (60 seconds by default)
 mcpc @example tools-call book-flight to:=Prague --timeout 10m
 ```
+
+![mcpc connect --elicit and a tool call that asks for a form and a browser step](https://raw.githubusercontent.com/apify/mcpc/main/docs/vhs/elicitation.gif?v=1)
 
 What happens when the server asks depends only on whether the command runs in a terminal, and
 is the same with `--json`:
