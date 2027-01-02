@@ -263,6 +263,18 @@ run_mcpc "$ELICIT" tools-call elicit-demo message:="Who are you?"
 check_form_declined
 test_pass
 
+test_case "connect needs --elicit again when it reconnects a session"
+jq ".sessions[\"$ELICIT\"].status = \"expired\"" "$MCPC_HOME_DIR/sessions.json" >"$TEST_TMP/sessions.json"
+mv "$TEST_TMP/sessions.json" "$MCPC_HOME_DIR/sessions.json"
+run_mcpc connect "$TEST_SERVER_URL" "$ELICIT" --header "X-Test: true"
+assert_success
+assert_contains "$STDOUT" "reconnecting"
+assert_not_contains "$STDOUT" "Elicitation: on"
+run_mcpc "$ELICIT"
+assert_success
+assert_not_contains "$STDOUT" "Elicitation: on"
+test_pass
+
 # ── Calls of a downstream client (connect --proxy) ───────────
 
 test_case "a call through the proxy is declined, not asked of somebody else"
