@@ -625,7 +625,10 @@ class BridgeProcess {
 
         // If the error was due to session ID rejection or auth failure, mark session status
         // User must explicitly use 'mcpc @session restart' or 'mcpc login' to recover
-        if (
+        // (a scope challenge is neither: a login with more scopes and a restart recover it)
+        if (scopeError) {
+          logger.warn('Server requires more scopes than the token has, leaving the status as is');
+        } else if (
           isSessionExpiredError(errorMsg, {
             hadActiveSession: !!this.options.mcpSessionId,
           })
@@ -995,7 +998,10 @@ class BridgeProcess {
     if (serverDetails.capabilities?.tools) {
       await this.client.listAllTools({ refreshCache: true }).catch((err) => {
         const errMsg = (err as Error).message || '';
-        if (isSessionExpiredError(errMsg) || isAuthenticationError(errMsg)) {
+        if (
+          !findScopeChallenge(err) &&
+          (isSessionExpiredError(errMsg) || isAuthenticationError(errMsg))
+        ) {
           // Re-throw session/auth errors so they trigger proper status handling
           throw err;
         }

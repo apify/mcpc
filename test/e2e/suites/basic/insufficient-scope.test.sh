@@ -33,7 +33,7 @@ assert_failure
 assert_exit_code 4
 assert_contains "$STDERR" "Insufficient scope"
 assert_contains "$STDERR" "files:write"
-assert_contains "$STDERR" "needs scope files:write"
+assert_contains "$STDERR" "Server says: The request requires higher privileges"
 assert_contains "$STDERR" "mcpc login"
 assert_contains "$STDERR" "--scope"
 test_pass

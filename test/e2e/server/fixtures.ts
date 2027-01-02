@@ -832,7 +832,7 @@ const issuedTokenScopes = new Map<string, string>();
 
 /** Configuration for the step-up authorization scope gate (SCOPE_GATE_TOOL / SCOPE_GATE_SCOPE). */
 export interface ScopeGateConfig {
-  /** Tool whose calls require `requiredScope`. */
+  /** Tool whose calls require `requiredScope`, or `*` for every request, handshake included. */
   tool: string;
   /** Scope a token must have been issued with to call `tool`. */
   requiredScope: string;
@@ -865,8 +865,9 @@ export async function applyScopeGate(
     (m) =>
       m &&
       typeof m === 'object' &&
-      (m as { method?: unknown }).method === 'tools/call' &&
-      ((m as { params?: { name?: unknown } }).params?.name ?? undefined) === config.tool
+      (config.tool === '*' ||
+        ((m as { method?: unknown }).method === 'tools/call' &&
+          ((m as { params?: { name?: unknown } }).params?.name ?? undefined) === config.tool))
   );
   if (!gated) {
     return { handled: false, parsedBody };
@@ -881,7 +882,8 @@ export async function applyScopeGate(
     'Content-Type': 'application/json',
     'WWW-Authenticate':
       `Bearer error="insufficient_scope", scope="${config.requiredScope}", ` +
-      `error_description="Tool ${config.tool} needs scope ${config.requiredScope}"`,
+      // The wording of RFC 6750 §3.1, which mentions the access token although it is valid
+      `error_description="The request requires higher privileges than provided by the access token"`,
   });
   res.end(JSON.stringify({ error: 'insufficient_scope' }));
   return { handled: true };

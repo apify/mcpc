@@ -100,12 +100,23 @@ export interface ScopeChallengeContext {
   quote: (value: string) => string;
 }
 
+/** How every message from `describeScopeChallenge` starts; `isScopeChallengeMessage` relies on it. */
+const SCOPE_CHALLENGE_PREFIX = 'Insufficient scope: the server requires ';
+
 /**
- * Explain an `insufficient_scope` challenge and how to satisfy it.
- *
- * The message avoids the words the auth-error classifier (`isAuthenticationError`)
- * matches on: the token itself is still valid, so the session must stay usable
- * for everything else rather than be marked `unauthorized`.
+ * Whether an error message was written by `describeScopeChallenge`. Errors cross the
+ * bridge's IPC socket as a code and a message only, so this is how the CLI tells a scope
+ * challenge from a rejected token. Check it before `isAuthenticationError`: the message
+ * quotes the server, and the usual `error_description` (RFC 6750: "higher privileges than
+ * provided by the access token") matches the keywords of a rejected token.
+ */
+export function isScopeChallengeMessage(message: string): boolean {
+  return message.startsWith(SCOPE_CHALLENGE_PREFIX);
+}
+
+/**
+ * Explain an `insufficient_scope` challenge and how to satisfy it. The token itself is
+ * still valid, so the session must never be marked `unauthorized` because of it.
  */
 export function describeScopeChallenge(
   challenge: ScopeChallenge,
@@ -116,8 +127,8 @@ export function describeScopeChallenge(
 
   lines.push(
     required
-      ? `Insufficient scope: the server requires scope ${JSON.stringify(required)} for this operation.`
-      : 'Insufficient scope: the server requires a scope for this operation that the current token lacks.'
+      ? `${SCOPE_CHALLENGE_PREFIX}scope ${JSON.stringify(required)} for this operation.`
+      : `${SCOPE_CHALLENGE_PREFIX}a scope for this operation that the current token lacks.`
   );
   if (challenge.errorDescription) {
     lines.push(`Server says: ${challenge.errorDescription}`);

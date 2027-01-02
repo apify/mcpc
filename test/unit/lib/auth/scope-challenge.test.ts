@@ -5,6 +5,7 @@
 import {
   describeScopeChallenge,
   findScopeChallenge,
+  isScopeChallengeMessage,
   parseBearerChallenge,
   unionScopes,
 } from '../../../../src/lib/auth/scope-challenge.js';
@@ -114,6 +115,16 @@ describe('describeScopeChallenge', () => {
     );
     expect(message).toContain('does not use an OAuth profile');
     expect(message).toContain('mcpc login https://mcp.example.com --scope files:write');
+  });
+
+  it('is recognized as a scope challenge even when the server mentions the access token', () => {
+    const context = { serverUrl: 'https://mcp.example.com', sessionName: '@s', quote };
+    const errorDescription =
+      'The request requires higher privileges than provided by the access token';
+    for (const challenge of [{ requiredScope: 'files:write', errorDescription }, {}]) {
+      expect(isScopeChallengeMessage(describeScopeChallenge(challenge, context))).toBe(true);
+    }
+    expect(isScopeChallengeMessage('Unauthorized: invalid_token')).toBe(false);
   });
 
   it('copes with a challenge that names no scope', () => {

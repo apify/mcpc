@@ -10,7 +10,7 @@
  *   LATENCY_MS - artificial latency in ms (default: 0)
  *   REQUIRE_AUTH - require Authorization header (default: false)
  *   EXPECTED_BEARER_TOKEN - with REQUIRE_AUTH, the exact token to demand (default: any)
- *   SCOPE_GATE_TOOL / SCOPE_GATE_SCOPE - answer tools/call of that tool with 403 insufficient_scope
+ *   SCOPE_GATE_TOOL / SCOPE_GATE_SCOPE - answer tools/call of that tool (`*`: every request) with 403 insufficient_scope
  *     unless the bearer token was issued by this server's /token with that scope (default scope: files:write)
  *   NO_TOOLS - disable tools capability (default: false)
  *   NO_TASKS - serve tools but withhold the tasks capability, so --task/--detach

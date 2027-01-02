@@ -39,6 +39,7 @@ import { updateSession, getSession } from './sessions.js';
 import { isSupportedProtocolVersion } from '../core/protocol.js';
 import { createLogger } from './logger.js';
 import {
+  AuthError,
   ClientError,
   NetworkError,
   isAuthenticationError,
@@ -55,12 +56,13 @@ import {
   readKeychainProxyBearerToken,
 } from './auth/keychain.js';
 import { getAuthProfile } from './auth/profiles.js';
+import { isScopeChallengeMessage } from './auth/scope-challenge.js';
 import { getWallet } from './wallets.js';
 
 const logger = createLogger('bridge-manager');
 
 /**
- * Classify a bridge health check error as session expiry or auth failure and throw.
+ * Classify a bridge health check error as a scope challenge, session expiry or auth failure and throw.
  * Session expiry (404/session-not-found) is checked first since it's more specific
  * than auth errors (401/403/unauthorized). Does nothing if neither pattern matches.
  */
@@ -70,6 +72,14 @@ async function classifyAndThrowSessionError(
   errorMessage: string,
   originalError?: Error
 ): Promise<void> {
+  // The token is valid but lacks a scope: keep the bridge's step-up login hint, and do
+  // not mark the session unauthorized.
+  if (isScopeChallengeMessage(errorMessage)) {
+    throw new AuthError(
+      `${errorMessage}\n\nFor details, run: mcpc ${sessionName} logs`,
+      originalError && { originalError }
+    );
+  }
   const hadActiveSession = !!session.mcpSessionId;
   if (isSessionExpiredError(errorMessage, { hadActiveSession })) {
     await updateSession(sessionName, { status: 'expired' }).catch((e) =>
