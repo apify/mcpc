@@ -17,7 +17,7 @@ universal programming interface there is: the UNIX shell.
 
 **Key features:**
 
-- 🔧 [**Full MCP support**](#mcp-support) - Tools, Resources, Prompts, Tasks, Skills, Events, Completions, Notifications, over both stdio and Streamable HTTP.
+- 🔧 [**Full MCP support**](#mcp-support) - Tools, Resources, Prompts, Tasks, Skills, Events, Completions, Notifications, Elicitation, over both stdio and Streamable HTTP.
 - 🔄 **Persistent sessions** - Keep connections to multiple servers alive in parallel, whether the server protocol is stateful or stateless.
 - 🗺️ **Progressive tool discovery** - Find relevant MCP tools on the fly to save tokens and increase accuracy.
 - 🔌 **Code mode** - JSON output composes with `jq`, `xargs`, and shell pipelines for MCP workflows as shell scripts.
@@ -1030,8 +1030,8 @@ Where `mcpc` stands on each part of the MCP specification:
 | **Feature**                                          | **Status**                                                        |
 |:-----------------------------------------------------|:------------------------------------------------------------------|
 | 📜 **Protocol version**                              | ✅ 2026-07-28 (auto-negotiated), falls back to 2025-11-25 or older |
-| 🔌 **Transport**                                     | ✅ stdio and Streamable HTTP                                      |
-| 🔑 [**Authorization**](#authentication)              | ✅ Bearer + OAuth 2.1 (client credentials, DCR, CIMD, auth code)  |
+| 🔌 **Transport**                                     | ✅ stdio and Streamable HTTP (no HTTP+SSE, [deprecated in 2025-03-26](https://modelcontextprotocol.io/specification/2026-07-28/deprecated)) |
+| 🔑 [**Authorization**](#authentication)              | ✅ Bearer + OAuth 2.1 (client credentials, CIMD, auth code, and DCR, [deprecated in 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/deprecated)) |
 | 🔄 [**Sessions**](#sessions)                         | ✅ Supported (with automatic keepalive)                           |
 | 📖 [**Server instructions**](#server-instructions)   | ✅ Supported                                                      |
 | 🔧 [**Tools**](#tools)                               | ✅ Supported (incl. list changed notifications)                   |
@@ -1040,15 +1040,15 @@ Where `mcpc` stands on each part of the MCP specification:
 | 📦 [**Resources**](#resources)                       | ✅ Supported (incl. subscriptions and list changed notifications) |
 | 🧠 [**Skills**](#skills)                             | ✅ Supported (Skills extension, 2026-07-28 servers)              |
 | 📡 [**Events**](#events)                             | ✅ Supported (Events extension, 2026-07-28 servers)              |
-| 📝 [**Logging**](#server-logs)                       | ✅ Supported (2025-11-25 and older servers only)                  |
+| 📝 [**Logging**](#server-logs)                       | ✅ Supported on 2025-11-25 and older servers ([deprecated in 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/deprecated)) |
 | 🔔 [**Notifications**](#list-change-notifications)   | ✅ Supported                                                       |
 | 📄 [**Pagination**](#pagination)                     | ✅ Supported                                                       |
 | 🏓 [**Ping**](#ping)                                 | ✅ Supported                                                       |
 | 🔍 [**Server discovery**](#server-discovery)          | ✅ Supported (`server/discover`, 2026-07-28 servers)               |
-| 📁 **Roots**                                         | ❌ Not planned (deprecated by MCP)                                |
+| 📁 **Roots**                                         | ❌ Not planned ([deprecated in 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/deprecated)) |
 | ❓ [**Elicitation**](#elicitation)                   | ✅ Supported with `connect --elicit` (forms and browser steps)    |
 | 🔤 [**Completion**](#completion)                     | ✅ Supported                                                      |
-| 🤖 **Sampling**                                      | ❌ Not applicable ([deprecated by MCP](https://modelcontextprotocol.io/specification/2026-07-28/deprecated), no LLM access) |
+| 🤖 **Sampling**                                      | ❌ Not applicable (no LLM access, [deprecated in 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/deprecated)) |
 
 Beyond the interactive browser login, the **Authorization** row also covers the two
 [MCP authorization extensions](#mcp-authorization-extensions): OAuth client credentials and
@@ -1396,7 +1396,8 @@ mcpc @apify logging-set-level error
 Note that this sets the logging level on the **server side**.
 The actual log output depends on the server's implementation.
 
-> ⚠️ **Deprecated.** MCP `2026-07-28` removed `logging/setLevel`, so `logging-set-level` works
+> ⚠️ **Deprecated.** MCP `2026-07-28` [deprecated logging](https://modelcontextprotocol.io/specification/2026-07-28/deprecated)
+> and removed `logging/setLevel`, so `logging-set-level` works
 > only on servers using protocol `2025-11-25` or older and will be removed in a future mcpc
 > release. Server log messages (`notifications/message`) are still recorded in the bridge log.
 
@@ -1661,8 +1662,8 @@ Config files support environment variable substitution using `${VAR_NAME}` synta
 ### Environment variables
 
 - `MCPC_HOME_DIR` - Directory for session and authentication profiles data (default is `~/.mcpc`)
-- `MCPC_VERBOSE` - Enable verbose logging (set to `1`, `true`, or `yes`, case-insensitive)
-- `MCPC_JSON` - Enable JSON output (set to `1`, `true`, or `yes`, case-insensitive)
+- `MCPC_VERBOSE` - Same as passing `--verbose` to every command, see [Verbose mode](#verbose-mode) (set to `1`, `true`, or `yes`, case-insensitive)
+- `MCPC_JSON` - Same as passing `--json` to every command, see [JSON mode](#json-mode) (set to `1`, `true`, or `yes`, case-insensitive)
 - `HTTPS_PROXY` / `https_proxy` / `HTTP_PROXY` / `http_proxy` - Proxy URL for outbound connections (e.g. `http://proxy.example.com:8080`); `HTTPS_PROXY` takes precedence
 - `NO_PROXY` / `no_proxy` - Comma-separated list of hostnames/IPs to bypass the proxy (e.g. `localhost,127.0.0.1`)
 
