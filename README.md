@@ -17,7 +17,7 @@ universal programming interface there is: the UNIX shell.
 
 **Key features:**
 
-- 🔧 [**Full MCP support**](#mcp-support) - Tools, Resources, Prompts, Tasks, Skills, Events, Completions, Notifications, over both stdio and Streamable HTTP.
+- 🔧 [**Full MCP support**](#mcp-support) - Tools, Resources, Prompts, Tasks, Skills, Events, Completions, Notifications, Elicitation, over both stdio and Streamable HTTP.
 - 🔄 **Persistent sessions** - Keep connections to multiple servers alive in parallel, whether the server protocol is stateful or stateless.
 - 🗺️ **Progressive tool discovery** - Find relevant MCP tools on the fly to save tokens and increase accuracy.
 - 🔌 **Code mode** - JSON output composes with `jq`, `xargs`, and shell pipelines for MCP workflows as shell scripts.
@@ -1656,8 +1656,8 @@ Config files support environment variable substitution using `${VAR_NAME}` synta
 ### Environment variables
 
 - `MCPC_HOME_DIR` - Directory for session and authentication profiles data (default is `~/.mcpc`)
-- `MCPC_VERBOSE` - Enable verbose logging (set to `1`, `true`, or `yes`, case-insensitive)
-- `MCPC_JSON` - Enable JSON output (set to `1`, `true`, or `yes`, case-insensitive)
+- `MCPC_VERBOSE` - Same as passing `--verbose` to every command, see [Verbose mode](#verbose-mode) (set to `1`, `true`, or `yes`, case-insensitive)
+- `MCPC_JSON` - Same as passing `--json` to every command, see [JSON mode](#json-mode) (set to `1`, `true`, or `yes`, case-insensitive)
 - `HTTPS_PROXY` / `https_proxy` / `HTTP_PROXY` / `http_proxy` - Proxy URL for outbound connections (e.g. `http://proxy.example.com:8080`); `HTTPS_PROXY` takes precedence
 - `NO_PROXY` / `no_proxy` - Comma-separated list of hostnames/IPs to bypass the proxy (e.g. `localhost,127.0.0.1`)
 
