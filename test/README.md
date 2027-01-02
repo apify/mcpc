@@ -116,6 +116,13 @@ in your Apify account.
 ./test/e2e/run.sh -h, --help         # Show help
 ```
 
+### Local x402 payments
+
+Run `./test/e2e/run.sh x402/` with Node, Foundry's `anvil` and `cast`, and native
+`solc` (>=0.8.20, <0.10.0) on your PATH. The suite uses a disposable wallet and
+a local chain with the Base Sepolia chain ID. It needs no funds, public RPC or Apify
+login. It reports a skip under Bun or when the chain tools are missing.
+
 ### E2E coverage
 
 E2E tests can also collect code coverage using Node.js V8 coverage:

@@ -283,7 +283,7 @@ function createMcpServer(): Server {
         return { task } as unknown as { content: { type: string; text: string }[] };
       }
 
-      return callTestTool(name, args);
+      return callTestTool(name, args, request.params._meta);
     });
 
     // Task management handlers. Skipped under NO_TASKS: the SDK refuses to register a

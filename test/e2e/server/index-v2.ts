@@ -408,7 +408,7 @@ function createTestServer(ctx?: McpRequestContext): McpServer {
       }
 
       const { name, arguments: args } = request.params;
-      return callTestTool(name, args);
+      return callTestTool(name, args, request.params._meta);
     });
   }
 
