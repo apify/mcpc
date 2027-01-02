@@ -11,6 +11,8 @@ Each version opens with a one-line summary, which also opens its GitHub release.
 
 ### Added
 
+- Step-up authorization ([MCP spec](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#step-up-authorization-flow)): a command the server answers with `403 insufficient_scope` now fails with exit code 4, names the missing scope and prints the exact `mcpc login <server> --scope "<current scopes plus the missing one>"` to run, instead of a generic "Insufficient scope" server error. The session stays usable for everything else.
+- `login` without `--scope` now asks the server which scopes it wants (the `scope` of its 401 `WWW-Authenticate` challenge, which the spec puts ahead of `scopes_supported`) and adds the scopes the profile already holds, so a re-login never drops a permission. `--scope` still requests exactly what you pass.
 - New `mcpc @session request <method>` command sends any JSON-RPC request, such as a vendor or draft method, and prints the server's result unchanged. Methods that need their own command (such as `tools/call`) or would disturb the session are refused.
 - New `events-list`, `events-get`, `events-poll` and `events-stream` commands for the MCP Events extension (MCP 2026-07-28 servers). Get the events since a cursor, wait for the next one, or print them as they arrive, no matter how the server delivers them.
 - New `events-subscribe` and `events-unsubscribe` commands register your own webhook for MCP events. `mcpc @session` lists the webhooks and when they expire.
