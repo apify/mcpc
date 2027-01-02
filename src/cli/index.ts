@@ -528,6 +528,7 @@ Full docs: ${docsUrl}`
     .option('--proxy-bearer-token <token>', 'Require authentication for access to proxy server')
     .option('--stdio', 'Launch all local stdio servers from selected config files')
     .option('--protocol-version <version>', 'Pin the MCP protocol version (see below)')
+    .option('--elicit', 'Let the server ask you for input (see below)')
     .option('--x402 [scheme]', 'Enable x402 auto-payment (see below)')
     .option('--x402-budget <usd>', 'Most the session may pay with x402 (see below)')
     .addHelpText(
@@ -561,6 +562,16 @@ ${chalk.bold('Protocol version:')}
   mcpc negotiates the newest MCP version both sides support, from
   2026-07-28 down to 2024-10-07. Pass --protocol-version to pin one exact
   version instead — the connection fails if the server does not offer it.
+
+${chalk.bold('Elicitation (--elicit):')}
+  Lets the server ask for input in the middle of a command. Off by default: a
+  tool that needs input then fails or goes on without it. What happens:
+    Form, in a terminal     Asks field by field, and sends after a review
+    Form, no terminal       Declines, and lists the fields on stderr
+    Browser step, terminal  Shows the URL, asks before opening it, and waits
+    Browser step, no term.  Prints the URL to stderr, and waits
+  With nobody to ask (--detach, --proxy), requests are declined. Prompts use
+  stderr only, so --json output stays clean. Set at connect; restart keeps it.
 
 ${chalk.bold('x402 payments (experimental):')}
   --x402 pays for paid tool calls from the wallet set up with: mcpc x402
@@ -596,6 +607,7 @@ ${outputHelp([
           ...(opts.stdio && { stdio: true }),
           ...(opts.protocolVersion && { protocolVersion: opts.protocolVersion as string }),
           ...(globalOpts.x402 && { x402: globalOpts.x402 }),
+          ...(opts.elicit && { elicit: true }),
           ...(globalOpts.insecure && { insecure: true }),
         });
         // Trailing blank line to match the spacing of other commands (human mode only).
@@ -628,6 +640,7 @@ ${outputHelp([
           ...(opts.stdio && { stdio: true }),
           ...(opts.protocolVersion && { protocolVersion: opts.protocolVersion as string }),
           ...(globalOpts.x402 && { x402: globalOpts.x402 }),
+          ...(opts.elicit && { elicit: true }),
           ...(globalOpts.insecure && { insecure: true }),
         });
         return;
@@ -653,6 +666,7 @@ ${outputHelp([
           proxyBearerToken: opts.proxyBearerToken,
           ...(opts.protocolVersion && { protocolVersion: opts.protocolVersion as string }),
           ...(globalOpts.x402 && { x402: globalOpts.x402 }),
+          ...(opts.elicit && { elicit: true }),
           ...(globalOpts.insecure && { insecure: true }),
         });
       } else {
@@ -663,6 +677,7 @@ ${outputHelp([
           proxyBearerToken: opts.proxyBearerToken,
           ...(opts.protocolVersion && { protocolVersion: opts.protocolVersion as string }),
           ...(globalOpts.x402 && { x402: globalOpts.x402 }),
+          ...(opts.elicit && { elicit: true }),
           ...(globalOpts.insecure && { insecure: true }),
         });
       }
@@ -1251,6 +1266,12 @@ ${chalk.bold('Async tasks (--task, --detach):')}
   A 2026-07-28 server decides per call: a plain call it turns into a task is
   waited for, and --detach prints the tool result if it ran synchronously.
 
+${chalk.bold('Input requested by the server:')}
+  In a session connected with --elicit, the tool can ask for input. In a
+  terminal you are prompted; without one, forms are declined and the URL of a
+  browser step is printed to stderr (see mcpc connect --help). Waiting counts
+  towards --timeout (default: 60 s), so allow more: --timeout 10m
+
 ${chalk.bold('Schema validation:')}
   --schema <file>       Validate tool schema before calling (save with tools-get --json)
   --schema-mode <mode>  strict | compatible (default) | ignore
@@ -1306,8 +1327,9 @@ ${jsonHelp('`Task` object', taskJsonShapes, taskSchemaUrls)}`
       'after',
       `
 ${chalk.bold('Notes:')}
-  Polls tasks/get on MCP 2026-07-28. A task waiting for client input
-  (input_required) is reported as an error: mcpc never prompts.
+  Polls tasks/get on MCP 2026-07-28. If the task waits for input there
+  (input_required), this asks you for it in a session connected with --elicit,
+  and is an error otherwise.
 ${toolsCallJsonHelp}`
     )
     .action(async (taskId, _options, command) => {

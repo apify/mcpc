@@ -21,6 +21,7 @@ import {
 import { ClientError, ServerError } from '../../lib/errors.js';
 import type { CallToolResult, CommandOptions, TaskUpdate } from '../../lib/types.js';
 import { withMcpClient } from '../helpers.js';
+import { setTerminalHold } from '../elicit-prompt.js';
 // Imported directly (not via the core barrel) so the CLI doesn't eagerly load the MCP SDK
 import {
   isModernProtocolVersion,
@@ -221,41 +222,58 @@ async function shouldUseTask(
  * Set up ESC key listener for detaching from an async task.
  * Returns a promise that resolves when ESC is pressed, and a cleanup function.
  * Only activates when enabled=true and stdin is a TTY.
+ *
+ * suspend() gives stdin back, for a prompt to read from, until resume().
  */
 function setupEscListener(
   enabled: boolean,
   canDetach: () => boolean
-): { promise: Promise<'detached'> | null; cleanup: () => void } {
+): {
+  promise: Promise<'detached'> | null;
+  cleanup: () => void;
+  suspend: () => void;
+  resume: () => void;
+} {
   if (!enabled || !process.stdin.isTTY) {
-    return { promise: null, cleanup: () => {} };
+    const noop = (): void => {};
+    return { promise: null, cleanup: noop, suspend: noop, resume: noop };
   }
 
   const ESC = '\x1b';
   let cleaned = false;
-
-  let cleanupFn = (): void => {};
+  let listening = false;
+  let detach!: () => void;
   const promise = new Promise<'detached'>((resolve) => {
-    const onData = (key: Buffer): void => {
-      if (key.toString() === ESC && canDetach()) {
-        cleanupFn();
-        resolve('detached');
-      }
-    };
+    detach = () => resolve('detached');
+  });
 
+  const onData = (key: Buffer): void => {
+    if (key.toString() === ESC && canDetach()) {
+      cleanup();
+      detach();
+    }
+  };
+  const resume = (): void => {
+    if (cleaned || listening) return;
+    listening = true;
     process.stdin.setRawMode(true);
     process.stdin.resume();
     process.stdin.on('data', onData);
+  };
+  const suspend = (): void => {
+    if (!listening) return;
+    listening = false;
+    process.stdin.off('data', onData);
+    process.stdin.setRawMode(false);
+    process.stdin.pause();
+  };
+  const cleanup = (): void => {
+    suspend();
+    cleaned = true;
+  };
 
-    cleanupFn = () => {
-      if (cleaned) return;
-      cleaned = true;
-      process.stdin.off('data', onData);
-      process.stdin.setRawMode(false);
-      process.stdin.pause();
-    };
-  });
-
-  return { promise, cleanup: () => cleanupFn() };
+  resume();
+  return { promise, cleanup, suspend, resume };
 }
 
 /**
@@ -404,6 +422,18 @@ export async function callTool(
         timerInterval = setInterval(updateSpinnerText, 1000);
       }
 
+      // Make way for a prompt when the server asks for input in the middle of the task
+      setTerminalHold({
+        suspend: () => {
+          escListener.suspend();
+          spinner?.stop();
+        },
+        resume: () => {
+          spinner?.start();
+          escListener.resume();
+        },
+      });
+
       const onUpdate = (update: TaskUpdate): void => {
         if (update.taskId) {
           capturedTaskId = update.taskId;
@@ -462,6 +492,7 @@ export async function callTool(
         }
         throw error;
       } finally {
+        setTerminalHold(undefined);
         process.off('SIGINT', sigintHandler);
         if (timerInterval) clearInterval(timerInterval);
       }

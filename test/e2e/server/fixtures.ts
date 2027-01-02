@@ -101,6 +101,77 @@ export const TOOLS = [
   },
 ];
 
+/**
+ * Tools that ask the client for input in the middle of a call. Served only with
+ * WITH_ELICITATION=true, so that suites which count the tools are unaffected. Each one
+ * returns what the client answered, as JSON.
+ */
+export const ELICIT_TOOLS = [
+  {
+    name: 'elicit-demo',
+    description: 'Asks for input with a form and returns the answer',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        message: { type: 'string', description: 'Message of the form', default: 'Test input' },
+        unsupported: { type: 'boolean', description: 'Ask with a field type MCP does not have' },
+        standalone: {
+          type: 'boolean',
+          description: '2025-11-25: ask on the standalone stream, not on the one of the call',
+        },
+      },
+    },
+  },
+  {
+    name: 'elicit-url',
+    description: 'Asks for a browser step, and simulates its completion',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        completeAfterMs: {
+          type: 'number',
+          description: 'How long after the accept the step is finished',
+          default: 500,
+        },
+      },
+    },
+  },
+  {
+    name: 'elicit-task',
+    description: 'Task that asks for input with a form while it runs',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        delayMs: { type: 'number', description: 'When the task asks for the input', default: 500 },
+      },
+    },
+  },
+];
+
+/** The form of elicit-demo and elicit-task: a required field, and two with a default. */
+export const ELICIT_DEMO_SCHEMA = {
+  type: 'object' as const,
+  properties: {
+    email: { type: 'string' as const, format: 'email' as const, description: 'Email address' },
+    priority: {
+      type: 'string' as const,
+      enum: ['low', 'high'],
+      default: 'low',
+      description: 'Priority level',
+    },
+    subscribe: { type: 'boolean' as const, default: false, description: 'Subscribe to updates' },
+  },
+  required: ['email'],
+};
+
+/** A form no client can render: MCP has no nested fields. */
+export const ELICIT_UNSUPPORTED_SCHEMA = {
+  type: 'object' as const,
+  properties: { address: { type: 'object', properties: { street: { type: 'string' } } } },
+};
+
+export const ELICIT_URL_MESSAGE = 'Finish the verification step in your browser';
+
 export const RESOURCES = [
   {
     uri: 'test://static/hello',

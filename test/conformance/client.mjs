@@ -103,6 +103,29 @@ function runMcpc(
     });
 }
 
+// Runs mcpc in a terminal and types the answers to its prompts, as a user would: mcpc never
+// accepts a form without one.  `dialog` is [text to wait for, line to type, ...].  What the
+// terminal showed is collected and printed here: an mcpc process running at the same time
+// closes the inherited stdout for everybody when it exits.
+function runMcpcInTerminal(args, dialog) {
+    const driver = resolve(here, '..', 'e2e', 'lib', 'run-in-terminal.py');
+    const stdoutFile = join(homeDir, 'stdout');
+    return new Promise((res, rej) => {
+        const child = spawn('python3', [driver, stdoutFile, ...dialog, '--', mcpcBin, ...args], {
+            env,
+            stdio: ['ignore', 'pipe', 'inherit'],
+        });
+        let terminal = '';
+        child.stdout.on('data', (data) => (terminal += data));
+        child.once('error', rej);
+        child.once('close', (code) => {
+            console.error(terminal);
+            if (code === 0) res();
+            else rej(new Error(`mcpc ${args.join(' ')} (in a terminal) exited with code ${code}`));
+        });
+    });
+}
+
 // Best-effort wrapper: logs but swallows errors so an unsupported capability
 // on the conformance test server does not fail the whole scenario.
 async function tryMcpc(args) {
@@ -230,6 +253,41 @@ async function main() {
             await tryMcpc([sessionArg, 'resources-list']);
             await tryMcpc([sessionArg, 'prompts-list']);
             return;
+
+        case 'elicitation-sep1034-client-defaults':
+            // The tool asks for a form whose fields all have defaults.  Enter takes each
+            // default, and the server checks that they arrive with the right types.
+            await runMcpc(['connect', serverUrl, sessionArg, '--elicit']);
+            await runMcpcInTerminal(
+                [sessionArg, 'tools-call', 'test_client_elicitation_defaults', '{}'],
+                [
+                    ...['name [', '', 'age [', '', 'score [', '', 'status [', ''],
+                    ...['verified [', '', 'Send this?', 'y'],
+                ]
+            );
+            return;
+
+        case 'sep-2322-client-request-state': {
+            // 2026-07-28: the tools end with `input_required`, and mcpc repeats the call with
+            // the answer.  The server checks that requestState comes back exactly when it was
+            // sent, and that none of it leaks into another call made meanwhile.
+            await runMcpc(['connect', serverUrl, sessionArg, '--elicit']);
+            const answer = (tool) =>
+                runMcpcInTerminal(
+                    [sessionArg, 'tools-call', tool, '{}'],
+                    ['confirmed', 'y', 'Send this?', 'y']
+                );
+            await Promise.all([
+                answer('test_mrtr_echo_state'),
+                runMcpc([sessionArg, 'tools-call', 'test_mrtr_unrelated', '{}']),
+            ]);
+            await answer('test_mrtr_no_state');
+            // A result without resultType must not be taken for input_required, which is what
+            // the server checks.  The MCP SDK reports such a result of a 2026-07-28 server as
+            // invalid, so the command itself fails.
+            await tryMcpc([sessionArg, 'tools-call', 'test_mrtr_no_result_type', '{}']);
+            return;
+        }
 
         case 'sse-retry':
             // The conformance server closes the SSE stream mid tool-call

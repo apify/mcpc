@@ -17,7 +17,15 @@
 
 import { connect, type Socket } from 'net';
 import { EventEmitter } from 'events';
-import type { EventStreamUpdate, IpcMessage, TaskUpdate, X402WalletCredentials } from './types.js';
+import type {
+  ElicitAnswer,
+  ElicitCancelReason,
+  ElicitRequestPayload,
+  EventStreamUpdate,
+  IpcMessage,
+  TaskUpdate,
+  X402WalletCredentials,
+} from './types.js';
 import { createLogger } from './logger.js';
 import {
   NetworkError,
@@ -66,22 +74,46 @@ const DEFAULT_CONNECT_RETRY_MILLIS = 5_000;
 const CONNECT_RETRY_BASE_MILLIS = 50;
 const CONNECT_RETRY_JITTER_MILLIS = 50;
 
+/**
+ * Answers an elicitation the bridge passes on. `onCancel` registers what to do when it is
+ * called off, and has to be called before the handler waits for anything; after a URL was
+ * accepted, the callback stays registered to hear that the browser step is complete.
+ */
+export type ElicitHandler = (
+  request: ElicitRequestPayload,
+  signals: { onCancel: (callback: (reason: ElicitCancelReason) => void) => void }
+) => Promise<ElicitAnswer>;
+
+interface PendingRequest {
+  resolve: (result: unknown) => void;
+  reject: (error: Error) => void;
+  /** Gives up on the request. Absent for a stream, and while the user is being asked. */
+  timeoutId?: NodeJS.Timeout;
+  /** (Re)starts that timer. Absent for a stream. */
+  armTimeout?: () => void;
+  /** Elicitations of this request the user has not answered yet. */
+  openElicits: number;
+}
+
 export class BridgeClient extends EventEmitter {
   private socket: Socket | null = null;
   private socketPath: string;
   private buffer = new IpcLineBuffer();
-  private pendingRequests = new Map<
-    string,
-    {
-      resolve: (result: unknown) => void;
-      reject: (error: Error) => void;
-      timeoutId?: NodeJS.Timeout;
-    }
-  >();
+  private pendingRequests = new Map<string, PendingRequest>();
+  private elicitHandler: ElicitHandler | undefined;
+  private elicitCancelCallbacks = new Map<string, (reason: ElicitCancelReason) => void>();
 
   constructor(socketPath: string) {
     super();
     this.socketPath = socketPath;
+  }
+
+  /**
+   * Answer elicitations with `handler`. Only a client with a handler is ever asked: it says
+   * so on every request it sends, and the bridge declines for all others.
+   */
+  setElicitHandler(handler: ElicitHandler): void {
+    this.elicitHandler = handler;
   }
 
   /**
@@ -263,8 +295,71 @@ export class BridgeClient extends EventEmitter {
       this.emit(`task-update:${message.id}`, update);
     } else if (message.type === 'stream-update' && message.id && message.streamUpdate) {
       this.emit(`stream-update:${message.id}`, message.streamUpdate);
+    } else if (message.type === 'elicit-request' && message.id && message.elicitRequest) {
+      void this.handleElicitRequest(message.id, message.elicitRequest);
+    } else if (message.type === 'elicit-cancel' && message.elicitCancel) {
+      this.cancelElicit(message.elicitCancel.elicitId, message.elicitCancel.reason);
     }
     // Ignore other message types (health-ok, etc.)
+  }
+
+  /**
+   * Have the handler answer an elicitation. The user may take any time, so the request it
+   * belongs to cannot time out meanwhile; afterwards it gets its full timeout again.
+   */
+  private async handleElicitRequest(
+    requestId: string,
+    request: ElicitRequestPayload
+  ): Promise<void> {
+    const pending = this.pendingRequests.get(requestId);
+    if (pending) {
+      pending.openElicits += 1;
+      clearTimeout(pending.timeoutId);
+      delete pending.timeoutId;
+    }
+    const answer = await this.answerElicit(request);
+    if (pending) {
+      pending.openElicits -= 1;
+      if (pending.openElicits === 0 && this.pendingRequests.get(requestId) === pending) {
+        pending.armTimeout?.();
+      }
+    }
+    if (this.socket) {
+      this.send({
+        type: 'elicit-response',
+        elicitResponse: { elicitId: request.elicitId, ...answer },
+      });
+    }
+  }
+
+  private async answerElicit(request: ElicitRequestPayload): Promise<ElicitAnswer> {
+    const { elicitId } = request;
+    if (!this.elicitHandler) return { action: 'decline' };
+
+    let answer: ElicitAnswer = { action: 'decline' };
+    try {
+      answer = await this.elicitHandler(request, {
+        onCancel: (callback) => this.elicitCancelCallbacks.set(elicitId, callback),
+      });
+    } catch (error) {
+      logger.warn('Failed to answer an elicitation, declining it:', error);
+    }
+    if (request.mode !== 'url' || answer.action !== 'accept') {
+      this.elicitCancelCallbacks.delete(elicitId);
+    }
+    return answer;
+  }
+
+  private cancelElicit(elicitId: string, reason: ElicitCancelReason): void {
+    logger.debug(`Elicitation ${elicitId} called off: ${reason}`);
+    const callback = this.elicitCancelCallbacks.get(elicitId);
+    this.elicitCancelCallbacks.delete(elicitId);
+    callback?.(reason);
+  }
+
+  /** The envelope fields that tell the bridge whether this client can be asked. */
+  private elicitSupport(): Pick<IpcMessage, 'elicit'> {
+    return this.elicitHandler ? { elicit: { supported: true } } : {};
   }
 
   /**
@@ -290,6 +385,7 @@ export class BridgeClient extends EventEmitter {
       method,
       params,
       ...(timeoutSecs !== undefined && { timeoutSecs }),
+      ...this.elicitSupport(),
     };
 
     logger.debug('Sending request:', { id, method });
@@ -311,12 +407,19 @@ export class BridgeClient extends EventEmitter {
 
     // Create promise for response
     const promise = new Promise<unknown>((resolve, reject) => {
-      const timeoutId = setTimeout(() => {
-        this.pendingRequests.delete(id);
-        reject(new IpcTimeoutError(`Request timeout: ${method}`));
-      }, timeoutMillis);
-
-      this.pendingRequests.set(id, { resolve, reject, timeoutId });
+      const pending: PendingRequest = {
+        resolve,
+        reject,
+        openElicits: 0,
+        armTimeout: () => {
+          pending.timeoutId = setTimeout(() => {
+            this.pendingRequests.delete(id);
+            reject(new IpcTimeoutError(`Request timeout: ${method}`));
+          }, timeoutMillis);
+        },
+      };
+      pending.armTimeout?.();
+      this.pendingRequests.set(id, pending);
     });
 
     // Send message
@@ -342,9 +445,9 @@ export class BridgeClient extends EventEmitter {
     this.on(updateEvent, onUpdate);
     try {
       const done = new Promise<unknown>((resolve, reject) => {
-        this.pendingRequests.set(id, { resolve, reject });
+        this.pendingRequests.set(id, { resolve, reject, openElicits: 0 });
       });
-      this.send({ type: 'request', id, method, params });
+      this.send({ type: 'request', id, method, params, ...this.elicitSupport() });
       await done;
     } finally {
       this.removeListener(updateEvent, onUpdate);
@@ -403,6 +506,11 @@ export class BridgeClient extends EventEmitter {
    * Clean up resources
    */
   private cleanup(reason: Error = new NetworkError('Connection closed')): void {
+    // Close open prompts and drop queued ones first, so that the terminal is restored before the error is printed
+    for (const elicitId of [...this.elicitCancelCallbacks.keys()]) {
+      this.cancelElicit(elicitId, 'request-ended');
+    }
+
     // Reject all pending requests
     for (const [id, pending] of this.pendingRequests.entries()) {
       clearTimeout(pending.timeoutId);

@@ -76,7 +76,7 @@ mcpc @fs tools-list
 - Delightful for humans and AI agents alike (interactive + scripting)
 - Avoid unnecessary interaction loops, provide sufficient context, yet be concise (save tokens)
 - One clear way to do things (orthogonal commands, no surprises)
-- Do not ask for user input (except `login`, no unexpected OAuth flows)
+- Do not ask for user input (no unexpected OAuth flows). Two exceptions: `login`, and elicitation in a session connected with `--elicit`, where a server's form or URL is put to the user only when stdin and stderr are a terminal; everywhere else the outcome is fixed (form declined, URL printed), so a script can never hang
 - AI agents must be able to use mcpc without any external agent skills, prompts, or documentation: `--help` output and error messages must provide all the context an agent needs to discover commands, understand arguments, and recover from mistakes
 - Be forgiving, always help users make progress (great errors + guidance)
 - Be consistent with the [MCP specification](https://modelcontextprotocol.io/specification/latest), with `--json` strictly
@@ -157,7 +157,7 @@ mcpc/
   - Events: `events-list`, `events-get`, `events-poll`, `events-stream`, `events-subscribe`, `events-unsubscribe` (io.modelcontextprotocol/events extension, 2026-07-28+)
   - Raw requests: `request <method>` (any JSON-RPC request, result printed verbatim; methods that act or change state and have their own command, plus connection-level ones, are refused by `src/core/raw-request.ts`)
   - Other: `grep`, `logs`, `ping`, `logging-set-level`, `restart`, `close`, `help`
-- `mcpc connect <server> @<name>` - Create a named persistent session (also bulk: `mcpc connect <file>` for all config entries, `mcpc connect` for auto-discovered configs; `--proxy` exposes the session as a local MCP HTTP server)
+- `mcpc connect <server> @<name>` - Create a named persistent session (also bulk: `mcpc connect <file>` for all config entries, `mcpc connect` for auto-discovered configs; `--proxy` exposes the session as a local MCP HTTP server; `--elicit` lets the server ask the user for input)
 - `mcpc login <server> [--profile <name>]` - Login via OAuth and save auth profile (`--grant client-credentials` for non-interactive M2M auth, `--grant id-jag` for enterprise-managed authorization via the corporate IdP)
 - `mcpc logout <server> [--profile <name>]` - Delete an authentication profile
 - `mcpc grep <pattern>` - Search tools/instructions (and optionally resources/prompts) across all sessions
@@ -298,7 +298,7 @@ Implements [MCP security best practices](https://modelcontextprotocol.io/specifi
 - Input validation for session names, profile names, and URLs (strict regex, no path traversal)
 - URL normalization strips username, password, and hash
 - HTML output in OAuth callback is escaped to prevent XSS
-- Browser opening uses `execFile()` with a non-shell launcher on every platform (`open`, `rundll32 url.dll,FileProtocolHandler`, `xdg-open` — never `cmd.exe /c start`, which interprets `&`/`|`/`^`/`%VAR%` inside the server-supplied URL), and only `http:`/`https:` authorization URLs are opened
+- Browser opening uses `spawn()` (array args, no shell) with a non-shell launcher on every platform (`open`, `rundll32 url.dll,FileProtocolHandler`, `xdg-open` — never `cmd.exe /c start`, which interprets `&`/`|`/`^`/`%VAR%` inside the server-supplied URL), and only `http:`/`https:` authorization URLs are opened
 
 **Filesystem security:**
 
@@ -320,6 +320,7 @@ When making changes, follow these rules to maintain the security posture:
 - A session name is bound to its server (the URL, or the stdio command line): `connectSession` refuses a different target for an existing name, live or not. Never merge a new target into an existing session record — its stored headers, `x402`/`insecure` settings, MCP session id and resource-to-file syncs belong to the old server, and bulk connects take the name from a config entry. On a same-server reconnect, write every connection setting from the command at hand (absent means cleared)
 - x402: the server names the amount, token, payee and validity of every payment, so every payment a session signs goes through `signSessionPayment()` (`src/lib/x402/fetch-middleware.ts`), which charges it against the session budget (`src/lib/x402/budget.ts`, persisted in `sessions.json`) — never call `signPayment()` directly from session code. Pay only for `tools/call`, never for a request mcpc issues on its own (handshake, ping, stream); sign only for USDC on a supported network; bound a server-chosen validity
 - Refresh an OAuth token only at the profile's recorded authorization server (`oauthIssuer`). Never look the token endpoint up through the MCP server at refresh time: it could name its own and collect the refresh token. A profile with no recorded issuer (mcpc 0.6 or earlier) is not refreshed; the user logs in again
+- Elicitation: never log what the user enters, only field names and actions. Pass every server string (message, field names, labels, URL) through `sanitizeForTerminal()` or `toSafeHttpUrl()` before it is shown or logged, and check an accepted answer against the requested schema in the bridge. Never accept a form or open a URL without the user: the server times its prompts, so Enter alone must never approve anything. Prompts of all sessions take turns in one queue (`takeTurn()`), so that an answer reaches only the server that asked
 - Validate and sanitize all external input (URLs, session names, profile names) before use
 - Default to HTTPS; only allow HTTP for localhost/127.0.0.1
 - When adding HTTP servers (even localhost-only), validate the Host header against expected values
@@ -343,6 +344,8 @@ When making changes, follow these rules to maintain the security posture:
 **Era-dependent behavior in mcpc:** `ping` maps to `server/discover` on modern connections; `logging-set-level` is 2025-11-25-only; `resources-subscribe` uses `subscriptions/listen` on modern connections and `resources/subscribe` on legacy ones. The task commands speak the 2025-11-25 core tasks feature on legacy connections and the `io.modelcontextprotocol/tasks` extension on modern ones. SDK 2.6.0 ships an experimental client API for the extension (`client/ext/tasks`), which mcpc has not adopted yet; the base client lets `tasks/get` and `tasks/cancel` through its era gate when issued via `client.request()` with an explicit result schema and sets their `Mcp-Name` header, so mcpc issues them itself with the validators in `src/core/tasks-schema.ts`. The one thing the SDK still rejects, a `tools/call` answered with `resultType: "task"`, is rewritten before it decodes it by `src/core/tasks-result-shim.ts`, installed through the SDK client's `_onresponse` hook (read its header before touching task code; it is the one module to delete when mcpc adopts `client/ext/tasks`). Under the extension task creation is the server's decision, so `tools-call` handles a task answer even without `--task`, `--detach` may return the tool result, and `tasks-list` shows the tasks the session created (there is no `tasks/list`).
 
 **Events:** the protocol work is the SDK's (`client/ext/events`), which also declares the extension, so it must stay out of `clientExtensionDeclarations()`. `src/core/events.ts` builds `events-poll` and `events-stream` on its `subscribe()` so that both work with any event type the server serves by polling or by push. Never make the user choose or know the delivery mode: help, output and hints mention it only for types mcpc cannot receive. `subscribe()` does not reject when its first request fails, it reports the error to the client's `onerror` and retries; `events.ts` turns that into an error, so that an unreachable server never looks like "no new events". Webhooks (`events-subscribe`, `events-unsubscribe`) are plain requests mcpc sends itself, since the SDK only subscribes a webhook that its own process receives. The session records them in `sessions.json` (`eventSubscriptions`) because the protocol cannot list them; the signing secret is never stored, logged or printed.
+
+**Elicitation:** opt-in with `connect --elicit`, fixed for the life of the connection (`elicitation` in `sessions.json`, `--elicit` in the bridge's argv); without it the capability is not declared. Both eras end in one handler: `elicitation/create` requests from a 2025-11-25 server, and the `inputRequests` of an `input_required` result on 2026-07-28, where the SDK repeats the request with the answers (`src/core/input-flow.ts` adds what that leaves to the client: waiting for a browser step, and an end to endless rounds) and mcpc answers tasks itself with `tasks/update`. `ElicitationBroker` (`src/bridge/elicitation.ts`) decides which CLI to ask: by task, then by the async context of the request, and only for stdio and other messages without a context by "the only request in flight". When in doubt it declines, never asks somebody else's terminal. The question travels as `elicit-request` over IPC and is answered by the one handler that `withMcpClient()` attaches for every session command (`src/cli/elicit-prompt.ts`), on stderr only. Whether to prompt depends on the terminal, never on `--json`. Rules for fields and server text live in `src/lib/elicitation.ts`, used by both processes. Not built yet: answering forms from the command line (`--elicit-answers`), and passing elicitations on to clients of `connect --proxy` (their calls run in `runExternal()`, so that no CLI is asked for them).
 
 **One server-details shape for both eras:** `ServerDetails` (`src/lib/types.ts`) reconciles `InitializeResult` and `DiscoverResult` — the fields both carry (`protocolVersion`, `capabilities`, `serverInfo`, `instructions`) plus the discover-only `supportedVersions` and `_meta`, which are absent on legacy connections. It is what `mcpc connect --json`, `mcpc @session --json` and `restart --json` print, and what the bridge persists in `sessions.json` (so a resumed session, which skips the handshake, can still report all of it). Never fabricate an era's missing field — a legacy connection has no `supportedVersions` because the server never advertised one.
 
@@ -369,6 +372,7 @@ When making changes, follow these rules to maintain the security posture:
 **Other Protocol Features:**
 
 - **Pings**: Client periodically issues MCP `ping` request to keep connection alive
+- **Elicitation**: Forms and browser steps, in sessions connected with `--elicit`
 - **Sampling**: Not supported (mcpc has no access to an LLM)
 
 **Argument Passing:**
@@ -759,6 +763,7 @@ Bridge logs location: `~/.mcpc/logs/bridge-<session>.log`
   - `skills-list`, `skills-get` (Skills extension: manifest-verified reads)
   - `events-list`, `events-get`, `events-poll`, `events-stream`, `events-subscribe`, `events-unsubscribe` (Events extension; webhooks are registered for the user's own receiver, mcpc never runs one)
   - Tasks extension (`io.modelcontextprotocol/tasks`, 2026-07-28): server-directed task creation on `tools-call`, `tasks/get` polling at the server's `pollIntervalMs`, cooperative `tasks/cancel`, the `Mcp-Name` routing header, and a per-session task record standing in for the missing `tasks/list`
+  - Elicitation (`connect --elicit`): form and URL mode in both protocol eras, incl. tasks that need input
   - `grep` (per-session and global), `logs` (with `--follow`)
   - `logging-set-level`
   - `ping` (with roundtrip timing)

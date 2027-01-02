@@ -5,14 +5,13 @@
 import { OAuthError, OAuthErrorCode } from '@modelcontextprotocol/client';
 import { validateClientMetadataUrl } from '../../../../src/lib/auth/oauth-utils.js';
 import {
-  assertHttpAuthorizationUrl,
   explainOAuthRegistrationFailure,
   extractCodeFromUrl,
   startCallbackServer,
-  getBrowserOpenCommand,
   probeAuthChallenge,
   resolveLoginScope,
 } from '../../../../src/lib/auth/oauth-flow.js';
+import { assertHttpAuthorizationUrl, getBrowserOpenCommand } from '../../../../src/lib/browser.js';
 import { AuthError } from '../../../../src/lib/errors.js';
 import * as proxyModule from '../../../../src/lib/proxy.js';
 import * as profilesModule from '../../../../src/lib/auth/profiles.js';

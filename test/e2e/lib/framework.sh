@@ -364,6 +364,42 @@ run_mcpc() {
   rm -f "$stdout_file" "$stderr_file"
 }
 
+# Run mcpc in a terminal (a pty), typing answers as the program asks:
+#   run_mcpc_in_terminal "email" "me@example.com" "Send this?" "y" -- @session tools-call x
+# Each pair is a text to wait for and the line to type then (or <ctrl-c>, <ctrl-d>, <esc>).
+# Results: STDOUT, TERMINAL (what the terminal showed: stderr and the echo), EXIT_CODE.
+# Not available on Windows.
+run_mcpc_in_terminal() {
+  local stdout_file="$TEST_TMP/stdout.$$.$RANDOM"
+  local terminal_file="$TEST_TMP/terminal.$$.$RANDOM"
+  local -a dialog=()
+  while [[ $# -gt 0 && "$1" != "--" ]]; do
+    dialog+=("$1")
+    shift
+  done
+  shift
+
+  set +e
+  $(_find_python) "$PROJECT_ROOT/test/e2e/lib/run-in-terminal.py" "$stdout_file" \
+    ${dialog[@]+"${dialog[@]}"} -- $MCPC "$@" >"$terminal_file"
+  EXIT_CODE=$?
+  set -e
+
+  STDOUT=$(cat "$stdout_file")
+  TERMINAL=$(cat "$terminal_file")
+  {
+    echo "=== run_mcpc_in_terminal $* ==="
+    echo "Exit code: $EXIT_CODE"
+    echo "--- stdout ---"
+    cat "$stdout_file"
+    echo "--- terminal ---"
+    cat "$terminal_file"
+    echo "=== end ==="
+    echo ""
+  } >> "$_TEST_RUN_DIR/commands.log"
+  rm -f "$stdout_file" "$terminal_file"
+}
+
 # Run mcpc with extended invariant checks (xmcpc)
 # Checks:
 # 1. --verbose only adds to stderr, not stdout (for both bare and --json)

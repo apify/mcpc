@@ -3,6 +3,7 @@
  * Wraps the @modelcontextprotocol/client (SDK v2) Client class with additional functionality
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   Client as SDKClient,
   INVALID_PARAMS,
@@ -32,6 +33,7 @@ import type {
   CompleteRequestParams,
   CompleteResult,
   LoggingLevel,
+  ClientCapabilities,
   ServerCapabilities,
   Tool,
 } from '@modelcontextprotocol/client';
@@ -83,6 +85,7 @@ import {
   SUPPORTED_PROTOCOL_VERSIONS,
 } from './protocol.js';
 import { getScopedRequestTimeout } from './request-timeout.js';
+import { InputFlow, getCurrentFlow, runInFlow, type ElicitationHandler } from './input-flow.js';
 import {
   EVENTS_EXTENSION_KEY,
   SKILLS_EXTENSION_KEY,
@@ -185,6 +188,19 @@ function inputRequestMethods(task: ExtensionTask): string[] {
   });
 }
 
+/** A schema that accepts anything, for a handler that checks its params itself. */
+function passthroughSchema<T>(): StandardSchemaV1<unknown, T> {
+  return {
+    '~standard': { version: 1, vendor: 'mcpc', validate: (value) => ({ value: value as T }) },
+  };
+}
+
+/** The params of an `elicitation/create` request, as an object whatever the server sent. */
+function elicitationParams(request: unknown): Record<string, unknown> {
+  const params = (request as { params?: unknown } | null)?.params;
+  return typeof params === 'object' && params !== null ? (params as Record<string, unknown>) : {};
+}
+
 /**
  * Transport with protocol version information (e.g., StreamableHTTPClientTransport)
  */
@@ -228,6 +244,12 @@ export interface McpClientOptions extends ClientOptions {
    * Must be one of SUPPORTED_PROTOCOL_VERSIONS.
    */
   protocolVersion?: string;
+
+  /**
+   * Answers the server's elicitations. Pass it together with the `elicitation` capability
+   * (`buildClientCapabilities({ elicitation: true })`): one without the other is useless.
+   */
+  elicitationHandler?: ElicitationHandler;
 }
 
 /**
@@ -323,13 +345,26 @@ const ANY_RESULT_SCHEMA: StandardSchemaV1<unknown, unknown> = {
 };
 
 /**
- * The SDK client with two hooks on inbound responses, both applied before the SDK decodes
- * them. `_onresponse` is the SDK's documented subclass seam for that; every response is
- * delegated to the base class, rewritten or not.
+ * Request option carrying the async context of the code that made the request. What the
+ * server sends back arrives in the context of whatever reads the transport, which over stdio
+ * is that of connect(): without this, an `input_required` answer could not be traced to the
+ * command it belongs to. The SDK passes options through untouched.
+ */
+const CALLER_CONTEXT = Symbol('mcpc.callerContext');
+type CallerContext = ReturnType<typeof AsyncLocalStorage.snapshot>;
+type McpcRequestOptions = { timeout: number; [CALLER_CONTEXT]?: CallerContext };
+
+/**
+ * The SDK client with hooks on what it receives, through its documented subclass seams.
+ *
+ * `_onresponse` sees every response before the SDK decodes it, and delegates each one to the
+ * base class, rewritten or not:
  *
  * - The Tasks extension shim: a `tools/call` a 2026-07-28 server answers with a task
  *   (`resultType: "task"`) is rewritten — see tasks-result-shim.ts.
  * - `requestVerbatim()`: the result is taken out exactly as received.
+ *
+ * `_resolveNonCompleteResult` and `_wrapHandler` serve elicitation, see there.
  */
 class ResponseHookClient extends SDKClient {
   /** Requests whose result is wanted verbatim, by JSON-RPC message ID. */
@@ -337,9 +372,15 @@ class ResponseHookClient extends SDKClient {
 
   constructor(
     private readonly shim: CreatedTaskShim,
+    private readonly elicitationHandler: ElicitationHandler | undefined,
     ...args: ConstructorParameters<typeof SDKClient>
   ) {
     super(...args);
+  }
+
+  /** What this client tells servers it can do, the extensions the SDK runs included. */
+  get declaredCapabilities(): ClientCapabilities {
+    return (this as unknown as { _capabilities: ClientCapabilities })._capabilities;
   }
 
   /**
@@ -385,6 +426,45 @@ class ResponseHookClient extends SDKClient {
       return;
     }
     super._onresponse(this.shim.rewriteResponse(response));
+  }
+
+  /**
+   * An `input_required` answer (2026-07-28). The SDK has the registered handlers answer it and
+   * repeats the request; this adds the bounds of an InputFlow, in the context of the caller.
+   */
+  protected override _resolveNonCompleteResult(
+    ...[decoded, flow]: Parameters<SDKClient['_resolveNonCompleteResult']>
+  ): Promise<unknown> {
+    const { elicitationHandler } = this;
+    if (!elicitationHandler) return super._resolveNonCompleteResult(decoded, flow);
+
+    const options = flow.options as McpcRequestOptions | undefined;
+    const input = new InputFlow(elicitationHandler, {
+      timeoutMillis: options?.timeout ?? DEFAULT_REQUEST_TIMEOUT_MILLIS,
+    });
+    const resolve = (): Promise<unknown> =>
+      runInFlow(input, () =>
+        super._resolveNonCompleteResult(decoded, {
+          ...flow,
+          retry: async (params, legOptions) => {
+            input.noteRound();
+            return flow.retry(params, legOptions);
+          },
+        })
+      );
+    const inCallerContext = options?.[CALLER_CONTEXT];
+    return inCallerContext ? inCallerContext(resolve) : resolve();
+  }
+
+  /**
+   * The SDK rejects an elicitation with a field type it does not know as an invalid request,
+   * which fails the whole call. mcpc checks elicitations itself and declines what it cannot
+   * ask, so they bypass the SDK's validation, here and by the schema of the handler.
+   */
+  protected override _wrapHandler(
+    ...[method, handler]: Parameters<SDKClient['_wrapHandler']>
+  ): ReturnType<SDKClient['_wrapHandler']> {
+    return method === 'elicitation/create' ? handler : super._wrapHandler(method, handler);
   }
 }
 
@@ -433,22 +513,42 @@ export class McpClient implements IMcpClient {
   /** The Events extension, run by the SDK (see events.ts). */
   private readonly events = new EventsClient(() => this.getRequestOptions().timeout);
 
+  private readonly elicitationHandler: ElicitationHandler | undefined;
+
   constructor(clientInfo: Implementation, options: McpClientOptions = {}) {
+    this.elicitationHandler = options.elicitationHandler;
     this.logger = options.logger || createNoOpLogger();
     this.requestTimeoutMillis = options.requestTimeoutMillis ?? DEFAULT_REQUEST_TIMEOUT_MILLIS;
     this.autoNegotiates = options.protocolVersion === undefined;
 
-    this.client = new ResponseHookClient(this.tasksShim, clientInfo, {
+    this.client = new ResponseHookClient(this.tasksShim, options.elicitationHandler, clientInfo, {
       capabilities: options.capabilities || {},
       // The SDK walks every page itself when a list call carries no cursor; align
       // its cap with mcpc's own instead of its default of 64 pages.
       listMaxPages: MAX_PAGINATION_PAGES,
       extensions: [this.events.extension],
+      // InputFlow decides when an exchange has gone on for too long
+      ...(options.elicitationHandler && {
+        inputRequired: { maxRounds: Number.MAX_SAFE_INTEGER },
+      }),
       ...options,
       // Placed after the spread so a caller-supplied versionNegotiation never
       // overrides the protocolVersion pin (or the default auto negotiation).
       ...resolveVersionOptions(options.protocolVersion, options.stdioTransport),
     });
+
+    const { elicitationHandler } = options;
+    if (elicitationHandler) {
+      // Serves both eras: requests from the server up to 2025-11-25, and the entries of an
+      // `input_required` answer, which the SDK hands to the same handler, on 2026-07-28.
+      const anyParams = { params: passthroughSchema<Record<string, unknown>>() };
+      this.client.setRequestHandler('elicitation/create', anyParams, async (params, ctx) => {
+        const { signal } = ctx.mcpReq;
+        const answer = await (getCurrentFlow()?.answer(params, signal) ??
+          elicitationHandler({ params, signal }));
+        return answer === 'unattended' ? { action: 'decline' } : { ...answer };
+      });
+    }
 
     // Set up error handling
     this.client.onerror = (error) => {
@@ -468,8 +568,16 @@ export class McpClient implements IMcpClient {
    * timeout (DEFAULT_REQUEST_TIMEOUT_MILLIS unless overridden) so requests never
    * fall back to the SDK's own default.
    */
-  private getRequestOptions(): { timeout: number } {
-    return { timeout: getScopedRequestTimeout() ?? this.requestTimeoutMillis };
+  private getRequestOptions(): McpcRequestOptions {
+    return {
+      timeout: getScopedRequestTimeout() ?? this.requestTimeoutMillis,
+      ...(this.elicitationHandler && { [CALLER_CONTEXT]: AsyncLocalStorage.snapshot() }),
+    };
+  }
+
+  /** The timeout of the requests that set none themselves (`--timeout` overrides it). */
+  getDefaultRequestTimeoutMillis(): number {
+    return this.requestTimeoutMillis;
   }
 
   /**
@@ -639,6 +747,7 @@ export class McpClient implements IMcpClient {
     details.connectionMode = this.deriveConnectionMode();
     const transport = this.deriveTransportKind();
     if (transport) details.transport = transport;
+    details.clientCapabilities = this.client.declaredCapabilities;
 
     return Promise.resolve(details);
   }
@@ -1482,9 +1591,10 @@ export class McpClient implements IMcpClient {
   // (`tasks-result-shim.ts` explains how). Adopting the SDK's extension API
   // is a change to this section and that shim only.
   //
-  // mcpc never answers a task's `inputRequests` (`tasks/update`): it never prompts and
-  // has no LLM, the same reason elicitation and sampling are unsupported. A task that
-  // asks for input is reported as such and left on the server.
+  // A task that needs input (`inputRequests`) gets the answers with `tasks/update`, but only
+  // to elicitations and only in a session connected with --elicit. mcpc has no LLM to answer
+  // sampling with, and nobody may be attached to answer a detached task: then the task is
+  // reported as waiting and left on the server, where `tasks-result` can still answer it.
   // -----------------------------------------------------------------------------------
 
   /**
@@ -1707,23 +1817,76 @@ export class McpClient implements IMcpClient {
    * Follow a 2026-07-28 task to its end: poll `tasks/get` at the cadence the server asks
    * for until the status is terminal, then return the tool result it carries or throw
    * the outcome that ended it. `initial` is a detailed task (from `tasks/get`) or a seed
-   * that is still running; a terminal seed goes through {@link followCreatedTask}. A task
-   * waiting for input is reported and left alone — mcpc has nothing to answer it with.
+   * that is still running; a terminal seed goes through {@link followCreatedTask}.
    */
   private async awaitExtensionTask(
     initial: ExtensionTask,
     onUpdate?: (update: TaskUpdate) => void
   ): Promise<CallToolResult> {
     let task = initial;
+    const input =
+      this.elicitationHandler &&
+      new InputFlow(this.elicitationHandler, {
+        // A task has no deadline, and so neither has what it waits for
+        timeoutMillis: Infinity,
+        taskId: task.taskId,
+      });
+    const answeredKeys = new Set<string>();
     while (!isTerminalTaskStatus(task.status)) {
       if (task.status === 'input_required') {
-        throw new ServerError(taskInputRequiredMessage(task.taskId, inputRequestMethods(task)));
+        await this.answerTaskInput(task, input, answeredKeys);
       }
       await sleep(taskPollDelayMillis(task));
       task = await this.getExtensionTask(task.taskId);
       onUpdate?.(taskToUpdate(task));
     }
     return this.extensionTaskOutcome(task);
+  }
+
+  /**
+   * Answer what a 2026-07-28 task asks for, or throw that it is waiting for input when that
+   * is not possible. All or nothing: a task that also wants something mcpc cannot provide
+   * would not get any further, so the user is not asked for the rest either.
+   *
+   * `answeredKeys` holds the requests already answered: `tasks/update` is acknowledged before
+   * it takes effect, so the next `tasks/get` may still list them.
+   */
+  private async answerTaskInput(
+    task: ExtensionTask,
+    input: InputFlow | undefined,
+    answeredKeys: Set<string>
+  ): Promise<void> {
+    const waiting = (): ServerError =>
+      new ServerError(
+        taskInputRequiredMessage(task.taskId, inputRequestMethods(task), input !== undefined)
+      );
+    if (!input || inputRequestMethods(task).some((method) => method !== 'elicitation/create')) {
+      throw waiting();
+    }
+
+    const requests = Object.entries(task.inputRequests ?? {}).filter(
+      ([key]) => !answeredKeys.has(key)
+    );
+    if (requests.length === 0) return;
+
+    const { signal } = new AbortController();
+    const answers = await Promise.all(
+      requests.map(async ([key, request]) => {
+        return [key, await input.answer(elicitationParams(request), signal)] as const;
+      })
+    );
+    if (answers.some(([, answer]) => answer === 'unattended')) throw waiting();
+
+    await this.client.request(
+      {
+        method: 'tasks/update',
+        params: { taskId: task.taskId, inputResponses: Object.fromEntries(answers) },
+      },
+      TaskAcknowledgementSchema,
+      this.getRequestOptions()
+    );
+    for (const [key] of answers) answeredKeys.add(key);
+    this.logger.debug(`Answered ${answers.length} input request(s) of task ${task.taskId}`);
   }
 
   /** The tool result a finished 2026-07-28 task holds, or the outcome that ended it. */

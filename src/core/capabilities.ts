@@ -23,13 +23,20 @@ import { clientExtensionDeclarations } from './extensions.js';
  * modern server reads it from every request's `_meta`). Capabilities are declared before
  * the protocol version is negotiated, so this cannot branch on the server's version, and
  * each era ignores the other's spelling.
+ *
+ * `elicitation` is declared only for a session connected with `--elicit`. Both modes are
+ * spelled out: an empty object means form only, and servers built on the SDK v1 look for the
+ * exact keys.
  */
-export function buildClientCapabilities(): ClientCapabilities {
+export function buildClientCapabilities(
+  options: { elicitation?: boolean | undefined } = {}
+): ClientCapabilities {
   return {
     tasks: {
       list: {},
       cancel: {},
     },
+    ...(options.elicitation && { elicitation: { form: {}, url: {} } }),
     extensions: clientExtensionDeclarations(),
   };
 }
