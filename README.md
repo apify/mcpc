@@ -1025,8 +1025,8 @@ Where `mcpc` stands on each part of the MCP specification:
 | **Feature**                                          | **Status**                                                        |
 |:-----------------------------------------------------|:------------------------------------------------------------------|
 | 📜 **Protocol version**                              | ✅ 2026-07-28 (auto-negotiated), falls back to 2025-11-25 or older |
-| 🔌 **Transport**                                     | ✅ stdio and Streamable HTTP                                      |
-| 🔑 [**Authorization**](#authentication)              | ✅ Bearer + OAuth 2.1 (client credentials, DCR, CIMD, auth code)  |
+| 🔌 **Transport**                                     | ✅ stdio and Streamable HTTP (no HTTP+SSE, [deprecated in 2025-03-26](https://modelcontextprotocol.io/specification/2026-07-28/deprecated)) |
+| 🔑 [**Authorization**](#authentication)              | ✅ Bearer + OAuth 2.1 (client credentials, CIMD, auth code, and DCR, [deprecated in 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/deprecated)) |
 | 🔄 [**Sessions**](#sessions)                         | ✅ Supported (with automatic keepalive)                           |
 | 📖 [**Server instructions**](#server-instructions)   | ✅ Supported                                                      |
 | 🔧 [**Tools**](#tools)                               | ✅ Supported (incl. list changed notifications)                   |
@@ -1035,15 +1035,15 @@ Where `mcpc` stands on each part of the MCP specification:
 | 📦 [**Resources**](#resources)                       | ✅ Supported (incl. subscriptions and list changed notifications) |
 | 🧠 [**Skills**](#skills)                             | ✅ Supported (Skills extension, 2026-07-28 servers)              |
 | 📡 [**Events**](#events)                             | ✅ Supported (Events extension, 2026-07-28 servers)              |
-| 📝 [**Logging**](#server-logs)                       | ✅ Supported (2025-11-25 and older servers only)                  |
+| 📝 [**Logging**](#server-logs)                       | ✅ Supported on 2025-11-25 and older servers ([deprecated in 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/deprecated)) |
 | 🔔 [**Notifications**](#list-change-notifications)   | ✅ Supported                                                       |
 | 📄 [**Pagination**](#pagination)                     | ✅ Supported                                                       |
 | 🏓 [**Ping**](#ping)                                 | ✅ Supported                                                       |
 | 🔍 [**Server discovery**](#server-discovery)          | ✅ Supported (`server/discover`, 2026-07-28 servers)               |
-| 📁 **Roots**                                         | ❌ Not planned (deprecated by MCP)                                |
+| 📁 **Roots**                                         | ❌ Not planned ([deprecated in 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/deprecated)) |
 | ❓ [**Elicitation**](#elicitation)                   | ✅ Supported with `connect --elicit` (forms and browser steps)    |
 | 🔤 [**Completion**](#completion)                     | ✅ Supported                                                      |
-| 🤖 **Sampling**                                      | ❌ Not applicable ([deprecated by MCP](https://modelcontextprotocol.io/specification/2026-07-28/deprecated), no LLM access) |
+| 🤖 **Sampling**                                      | ❌ Not applicable (no LLM access, [deprecated in 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/deprecated)) |
 
 Beyond the interactive browser login, the **Authorization** row also covers the two
 [MCP authorization extensions](#mcp-authorization-extensions): OAuth client credentials and
@@ -1391,7 +1391,8 @@ mcpc @apify logging-set-level error
 Note that this sets the logging level on the **server side**.
 The actual log output depends on the server's implementation.
 
-> ⚠️ **Deprecated.** MCP `2026-07-28` removed `logging/setLevel`, so `logging-set-level` works
+> ⚠️ **Deprecated.** MCP `2026-07-28` [deprecated logging](https://modelcontextprotocol.io/specification/2026-07-28/deprecated)
+> and removed `logging/setLevel`, so `logging-set-level` works
 > only on servers using protocol `2025-11-25` or older and will be removed in a future mcpc
 > release. Server log messages (`notifications/message`) are still recorded in the bridge log.
 
